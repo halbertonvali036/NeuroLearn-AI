@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env*
+*.local
+*.pem
+*.key
+*.pfx
+*.secret
+secrets/
+.DS_Store

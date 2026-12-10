@@ -1,0 +1,83 @@
+import { expect, test, type Locator } from '@playwright/test'
+
+const pixels = (canvas: Locator) => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL())
+
+test('galaxy animates in expanded and collapsed desktop navigation and pauses when hidden', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/app')
+  const sidebar = page.getByRole('complementary')
+  const canvas = sidebar.locator('canvas')
+  await expect(canvas).toBeVisible()
+  await expect(canvas).toHaveCSS('pointer-events', 'none')
+  await expect(sidebar).toHaveCSS('background-color', 'rgb(5, 12, 32)')
+  const before = await pixels(canvas)
+  await expect.poll(() => pixels(canvas)).not.toBe(before)
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const paused = await pixels(canvas)
+  await page.waitForTimeout(140)
+  expect(await pixels(canvas)).toBe(paused)
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => pixels(canvas)).not.toBe(paused)
+
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(() => sidebar.evaluate((element) => element.clientWidth)).toBeLessThanOrEqual(70)
+  const link = sidebar.getByRole('link', { name: 'Knowledge Map' })
+  await expect(link).toHaveAttribute('title', 'Knowledge Map')
+  await link.click()
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  await expect(link).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(page.getByRole('heading', { name: 'Knowledge Map' })).toBeVisible()
+  await page.getByRole('button', { name: 'Toggle theme' }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(sidebar).toHaveCSS('background-color', 'rgb(5, 12, 32)')
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect.poll(() => sidebar.evaluate((element) => element.clientWidth)).toBeGreaterThan(200)
+})
+
+test('galaxy respects system and in-app reduced motion without removing the artwork', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/app/accessibility')
+  const canvas = page.getByRole('complementary').locator('canvas')
+  await expect(canvas).toBeVisible()
+  const still = await pixels(canvas)
+  const alpha = await canvas.evaluate((element: HTMLCanvasElement) => element.getContext('2d')!
+    .getImageData(0, 0, element.width, element.height).data.some((channel, index) => index % 4 === 3 && channel > 0))
+  expect(alpha).toBe(true)
+  await page.waitForTimeout(140)
+  expect(await pixels(canvas)).toBe(still)
+
+  await page.getByLabel('Reduced motion').check()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const stillWithPreference = await pixels(canvas)
+  await page.waitForTimeout(140)
+  expect(await pixels(canvas)).toBe(stillWithPreference)
+  await page.getByLabel('Reduced motion').uncheck()
+  await expect.poll(() => pixels(canvas)).not.toBe(stillWithPreference)
+})
+
+test('mobile galaxy drawer scrolls independently and narrow tablet header fits', async ({ page }) => {
+  await page.setViewportSize({ width: 560, height: 680 })
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { name: 'Welcome back, Alex' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(560)
+
+  await page.setViewportSize({ width: 375, height: 590 })
+  await expect(page.getByRole('complementary')).toBeHidden()
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Student workspace' })
+  await expect(drawer).toHaveCSS('background-color', 'rgb(5, 12, 32)')
+  await expect(drawer.locator('canvas')).toBeVisible()
+  const navigation = drawer.getByRole('navigation')
+  await expect.poll(() => navigation.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+  await navigation.getByRole('link', { name: 'Settings' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})

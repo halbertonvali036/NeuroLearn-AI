@@ -1,0 +1,69 @@
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { ArrowRight, GitBranch, List, MessageSquare, Network } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { useWorkspace } from '../../app/store'
+import { Button, Empty, PageHeading, Panel, Pill, Progress } from '../../components/ui'
+import { learningPath, prerequisiteOrder } from '../../domain/conceptGraph'
+import { masteryState } from '../../domain/learning'
+
+type ConceptNode = Node<{ name: string; mastery: number; selected: boolean; select: (id: string) => void }, 'concept'>
+function GraphNode({ id, data }: NodeProps<ConceptNode>) {
+  const state = masteryState(data.mastery)
+  return <div className="concept-node-wrap">
+    <Handle type="target" position={Position.Top} isConnectable={false} />
+    <button type="button" className={`concept-node nodrag ${data.selected ? 'selected' : ''}`} aria-pressed={data.selected} onClick={() => data.select(id)}><span className="node-label">{data.name}</span>
+    <Pill tone={state.toLowerCase()}>{state} · {data.mastery}%</Pill></button><Handle type="source" position={Position.Bottom} isConnectable={false} />
+  </div>
+}
+const nodeTypes = { concept: GraphNode }
+
+export default function KnowledgePage() {
+  const { t } = useTranslation()
+  const { subjects, concepts, preferences } = useWorkspace()
+  const [params, setParams] = useSearchParams()
+  const subjectId = subjects.find((subject) => subject.id === params.get('subject'))?.id ?? subjects[0]?.id ?? ''
+  const [list, setList] = useState(false)
+  const subjectConcepts = useMemo(() => concepts.filter((concept) => concept.subjectId === subjectId), [concepts, subjectId])
+  const selected = subjectConcepts.find((concept) => concept.id === params.get('concept')) ?? subjectConcepts[0]
+  const select = useMemo(() => (id: string) => setParams({ subject: subjectId, concept: id }, { replace: true }), [setParams, subjectId])
+  const graph = useMemo(() => {
+    const positions = new Map<string, number>()
+    const edges: Edge[] = []
+    const nodes: ConceptNode[] = prerequisiteOrder(subjectConcepts).map((concept) => {
+      const parents = concept.prerequisites.filter((id) => subjectConcepts.some((item) => item.id === id))
+      const depth = Math.max(0, ...parents.map((id) => (positions.get(id) ?? 0) + 1))
+      const column = [...positions.values()].filter((value) => value === depth).length
+      positions.set(concept.id, depth)
+      parents.forEach((source) => edges.push({ id: `${source}-${concept.id}`, source, target: concept.id, markerEnd: { type: MarkerType.ArrowClosed } }))
+      return { id: concept.id, type: 'concept', position: { x: column * 225, y: depth * 115 }, data: { name: concept.name, mastery: concept.mastery, selected: selected?.id === concept.id, select }, draggable: false, connectable: false }
+    })
+    return { nodes, edges }
+  }, [subjectConcepts, selected?.id, select])
+  const recommendations = learningPath(subjectConcepts)
+  return <>
+    <PageHeading eyebrow="YOUR LEARNING MODEL" title={t('Knowledge Map')} description={t('See how concepts connect, where you’re strong and what to practice next.')} />
+    <div className="feature-toolbar"><label className="inline-label">{t('Subject')} <select value={subjectId} onChange={(event) => setParams({ subject: event.target.value })}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
+      <div className="actions"><Button aria-pressed={!list} variant={!list ? 'primary' : 'secondary'} onClick={() => setList(false)}><Network size={16} /> {t('Graph')}</Button><Button aria-pressed={list} variant={list ? 'primary' : 'secondary'} onClick={() => setList(true)}><List size={17} /> {t('List view')}</Button></div>
+    </div>
+    <div className="split-layout graph-layout">
+      <Panel title={list ? 'Concept list' : 'Concept graph'} subtitle={list ? 'Browse concepts and their prerequisites.' : 'Select a node to explore a concept.'}>
+        {!selected ? <Empty title="No concepts yet" action={<Button asChild><Link to="/app/subjects">Manage subjects</Link></Button>} /> : list ? <ul className="concept-list">{subjectConcepts.map((concept) => <li key={concept.id}><button type="button" aria-pressed={selected.id === concept.id} onClick={() => select(concept.id)}><strong>{concept.name}</strong><span>{concept.mastery}% · {masteryState(concept.mastery)}</span></button>{concept.prerequisites.length > 0 && <small>Requires {concept.prerequisites.map((id) => concepts.find((item) => item.id === id)?.name).filter(Boolean).join(', ')}</small>}</li>)}</ul> :
+          <div className="graph-canvas"><ReactFlow key={subjectId} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.25 }} minZoom={0.25} maxZoom={2} colorMode={preferences.theme}
+            nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
+          ><Background gap={20} /><Controls showInteractive={false} /></ReactFlow></div>}
+        <div className="actions legend"><Pill tone="weak">Weak &lt; 50%</Pill><Pill tone="developing">Developing 50–74%</Pill><Pill tone="mastered">Mastered ≥ 75%</Pill></div>
+      </Panel>
+      {selected && <div className="stack"><Panel title={selected.name} subtitle={selected.topic}>
+        <div className="between"><Pill tone={masteryState(selected.mastery).toLowerCase()}>{masteryState(selected.mastery)}</Pill><strong>{selected.mastery}% mastery</strong></div>
+        <Progress value={selected.mastery} label={`${selected.name} mastery`} /><p className="muted">{selected.summary}</p>
+        <h3><GitBranch size={15} /> Prerequisites</h3><div className="actions">{selected.prerequisites.length ? selected.prerequisites.map((id) => <Button key={id} size="small" onClick={() => select(id)}>{concepts.find((item) => item.id === id)?.name}</Button>) : <span className="muted">No prerequisites.</span>}</div>
+        <div className="stack compact"><Button variant="primary" asChild><Link to={`/app/tutor?subject=${subjectId}&concept=${selected.id}`}><MessageSquare size={16} /> {t('Ask AI Tutor')}</Link></Button>
+          <Button asChild><Link to={`/app/exams?subject=${subjectId}&concept=${selected.id}&mode=practice`}>{t('Start focused practice')} <ArrowRight size={16} /></Link></Button></div>
+      </Panel>
+      <Panel title={t('Recommended learning path')}>{recommendations.length ? <ol className="path-list">{recommendations.map((concept) => <li key={concept.id}><button type="button" onClick={() => select(concept.id)}>{concept.name}</button><small>{concept.mastery}%</small></li>)}</ol> : <p className="muted">All mapped concepts are mastered.</p>}</Panel></div>}
+    </div>
+  </>
+}
