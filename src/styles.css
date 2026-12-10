@@ -157,7 +157,7 @@ a.row:hover, .library-button:hover, .search-result:hover { color: var(--primary)
     var(--galaxy-night);
 }
 .galaxy-sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #050c2052, #050c2029 78%, transparent); }
-.galaxy-canvas { position: absolute; inset: 0 0 0 auto; width: max(244px, 100%); height: 100%; }
+.galaxy-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .galaxy-sidebar :focus-visible { outline-color: #9eddeff0; outline-offset: 1px; }
 .galaxy-sidebar .brand, .galaxy-sidebar strong, .galaxy-sidebar .dialog-title { color: var(--galaxy-white); }
 .galaxy-sidebar .brand b { color: #a6baff; }

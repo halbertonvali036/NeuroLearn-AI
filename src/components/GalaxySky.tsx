@@ -2,6 +2,19 @@ import { useEffect, useRef } from 'react'
 
 const frameInterval = 1000 / 30
 const starCount = 92
+const turn = Math.PI * 2
+const wavelength = 288
+const trailSpeed = 0.72
+const pulseSpacing = 236
+const pulseSpeed = 96
+const pulseLength = 78
+const trailColors = ['#2563FF', '#38BDF8', '#6366F1']
+const glowStrokes = [
+  { weight: 24, opacity: 0.09 },
+  { weight: 11, opacity: 0.17 },
+  { weight: 4, opacity: 0.29 },
+  { weight: 1.45, opacity: 0.87 },
+]
 
 function createStars() {
   let seed = 27133
@@ -10,75 +23,100 @@ function createStars() {
     return seed / 4294967296
   }
   return Array.from({ length: starCount }, (_, index) => ({
-    x: next(), y: next(), phase: next() * Math.PI * 2,
+    x: next(), y: next(), phase: next() * turn,
     radius: index % 14 === 0 ? 1.35 : 0.36 + next() * 0.55,
-    brightness: 0.25 + next() * 0.46,
-    speed: 0.25 + next() * 0.55,
+    brightness: 0.32 + next() * 0.52,
+    speed: 0.42 + next() * 1.17,
   }))
 }
 
 const stars = createStars()
-const streams = [
-  { origin: 0.96, end: 0.31, offset: 0, color: '50, 100, 255', strength: 0.83 },
-  { origin: 0.93, end: 0.26, offset: 12, color: '38, 154, 255', strength: 0.76 },
-  { origin: 0.87, end: 0.18, offset: 24, color: '97, 219, 255', strength: 0.65 },
-  { origin: 0.74, end: 0.11, offset: 37, color: '63, 102, 255', strength: 0.69 },
-  { origin: 0.55, end: -0.02, offset: 48, color: '82, 80, 245', strength: 0.55 },
-]
-const glowStrokes = [
-  { weight: 24, opacity: 0.06 },
-  { weight: 10, opacity: 0.12 },
-  { weight: 3.6, opacity: 0.28 },
-  { weight: 1.15, opacity: 0.9 },
-]
 
-function streamGradient(context: CanvasRenderingContext2D, height: number, stream: typeof streams[number]) {
-  const gradient = context.createLinearGradient(0, height * stream.end, 0, height * stream.origin)
-  gradient.addColorStop(0, `rgba(${stream.color}, 0)`)
-  gradient.addColorStop(0.24, `rgba(${stream.color}, ${stream.strength * 0.75})`)
-  gradient.addColorStop(0.55, `rgba(${stream.color}, ${stream.strength * 0.38})`)
-  gradient.addColorStop(0.78, `rgba(${stream.color}, ${stream.strength})`)
-  gradient.addColorStop(1, `rgba(${stream.color}, 0)`)
-  return gradient
+function traceTrail(context: CanvasRenderingContext2D, xAt: (y: number) => number, start: number, end: number) {
+  context.beginPath()
+  context.moveTo(xAt(start), start)
+  for (let y = start + 5; y < end; y += 5) context.lineTo(xAt(y), y)
+  context.lineTo(xAt(end), end)
 }
 
-function drawSky(context: CanvasRenderingContext2D, width: number, height: number, time: number, gradients: CanvasGradient[]) {
+function drawTrails(context: CanvasRenderingContext2D, width: number, height: number, time: number) {
+  const center = width / 2
+  const amplitude = Math.min(width * 0.235, 72)
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  trailColors.forEach((color, index) => {
+    const offset = index * turn / trailColors.length
+    const phase = offset - time * trailSpeed
+    const xAt = (y: number) => center + amplitude * Math.sin(y * turn / wavelength + phase)
+    const brightness = 0.79 + Math.sin(time * 1.55 + offset) * 0.21
+    traceTrail(context, xAt, 0, height)
+    context.strokeStyle = color
+    for (const { weight, opacity } of glowStrokes) {
+      context.lineWidth = weight
+      context.globalAlpha = opacity * brightness
+      context.stroke()
+    }
+
+    // Extend the repeating pulses beyond both edges so they enter and leave seamlessly.
+    const leadingPulse = (time * pulseSpeed + index * pulseSpacing / trailColors.length) % pulseSpacing
+    for (let y = leadingPulse - pulseSpacing; y < height + pulseLength; y += pulseSpacing) {
+      const start = y - pulseLength
+      const end = y + 14
+      if (end < 0 || start > height) continue
+      const gradient = context.createLinearGradient(0, start, 0, end)
+      gradient.addColorStop(0, `${color}00`)
+      gradient.addColorStop(0.53, `${color}90`)
+      gradient.addColorStop(0.84, '#e9f8ff')
+      gradient.addColorStop(1, `${color}00`)
+      traceTrail(context, xAt, start, end)
+      context.strokeStyle = gradient
+      context.globalAlpha = 0.35 * brightness
+      context.lineWidth = 8
+      context.stroke()
+      context.globalAlpha = 0.94 * brightness
+      context.lineWidth = 2
+      context.stroke()
+
+      const x = xAt(y)
+      context.fillStyle = color
+      context.globalAlpha = 0.29 * brightness
+      context.beginPath()
+      context.arc(x, y, 4.2, 0, turn)
+      context.fill()
+      context.fillStyle = '#ffffff'
+      context.globalAlpha = 0.98 * brightness
+      context.beginPath()
+      context.arc(x, y, 1.55, 0, turn)
+      context.fill()
+    }
+  })
+}
+
+function drawSky(context: CanvasRenderingContext2D, width: number, height: number, time: number) {
   context.clearRect(0, 0, width, height)
-  context.fillStyle = '#f1f8ff'
+  context.fillStyle = '#ffffff'
   for (const star of stars) {
     const x = star.x * width + Math.sin(time * 0.026 + star.phase) * 7
     const y = star.y * height + Math.cos(time * 0.019 + star.phase) * 9
-    const pulse = 0.72 + Math.sin(time * star.speed + star.phase) * 0.28
+    const depth = star.radius > 1 ? 0.39 : 0.22
+    const pulse = 1 - depth + Math.sin(time * star.speed + star.phase) * depth
     if (star.radius > 1) {
-      context.globalAlpha = star.brightness * pulse * 0.14
+      context.globalAlpha = star.brightness * pulse * 0.09
       context.beginPath()
-      context.arc(x, y, star.radius * 2.45, 0, Math.PI * 2)
+      context.arc(x, y, star.radius * 3.05, 0, turn)
+      context.fill()
+      context.globalAlpha = star.brightness * pulse * 0.18
+      context.beginPath()
+      context.arc(x, y, star.radius * 1.85, 0, turn)
       context.fill()
     }
     context.globalAlpha = star.brightness * pulse
     context.beginPath()
-    context.arc(x, y, star.radius, 0, Math.PI * 2)
+    context.arc(x, y, star.radius, 0, turn)
     context.fill()
   }
 
-  context.lineCap = 'round'
-  streams.forEach((stream, index) => {
-    const bend = Math.sin(time * 0.27 + index * 0.7) * 22
-    const sway = Math.cos(time * 0.18 + index * 0.55) * 14
-    const origin = height * stream.origin
-    const end = height * stream.end
-    const span = origin - end
-    context.beginPath()
-    context.moveTo(-30, origin)
-    context.bezierCurveTo(width * 0.03 + sway, origin - span * 0.38, width * 0.96 + bend, origin - span * 0.12, width * 0.76 + stream.offset, origin - span * 0.57)
-    context.bezierCurveTo(width * 0.55 - bend, origin - span * 0.82, width * 0.79 + sway, end + span * 0.13, width + 25, end)
-    context.strokeStyle = gradients[index]
-    for (const { weight, opacity } of glowStrokes) {
-      context.lineWidth = weight
-      context.globalAlpha = opacity
-      context.stroke()
-    }
-  })
+  drawTrails(context, width, height, time)
 
   const cycle = Math.floor(time / 23)
   const shootingTime = time % 23 - 7.5
@@ -87,8 +125,8 @@ function drawSky(context: CanvasRenderingContext2D, width: number, height: numbe
     const x = width * (cycle % 2 ? 0.42 : 0.74) - progress * 110
     const y = height * (cycle % 2 ? 0.28 : 0.54) + progress * 55
     const tail = context.createLinearGradient(x + 46, y - 23, x, y)
-    tail.addColorStop(0, '#80c3ff00')
-    tail.addColorStop(1, '#e2f6ff')
+    tail.addColorStop(0, '#ffffff00')
+    tail.addColorStop(1, '#ffffff')
     context.globalAlpha = Math.sin(progress * Math.PI) * 0.74
     context.strokeStyle = tail
     context.lineWidth = 1.05
@@ -102,6 +140,7 @@ function drawSky(context: CanvasRenderingContext2D, width: number, height: numbe
 
 export function GalaxySky({ reducedMotion }: { reducedMotion: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const elapsed = useRef(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -110,13 +149,11 @@ export function GalaxySky({ reducedMotion }: { reducedMotion: boolean }) {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     let width = 0
     let height = 0
-    let gradients: CanvasGradient[] = []
     let frame = 0
     let previous = 0
-    let elapsed = 0
 
     const canAnimate = () => width > 0 && height > 0 && !document.hidden && !reducedMotion && !motionQuery.matches
-    const render = () => drawSky(context, width, height, elapsed / 1000, gradients)
+    const render = () => drawSky(context, width, height, elapsed.current / 1000)
 
     function tick(timestamp: number) {
       frame = 0
@@ -124,7 +161,7 @@ export function GalaxySky({ reducedMotion }: { reducedMotion: boolean }) {
       if (!previous) previous = timestamp
       const delta = timestamp - previous
       if (delta >= frameInterval - 0.5) {
-        elapsed += Math.min(delta, 100)
+        elapsed.current += Math.min(delta, 100)
         previous = timestamp
         render()
       }
@@ -142,17 +179,18 @@ export function GalaxySky({ reducedMotion }: { reducedMotion: boolean }) {
       const nextWidth = canvas.clientWidth
       const nextHeight = canvas.clientHeight
       if (width === nextWidth && height === nextHeight) return
+      const wasVisible = width > 0 && height > 0
       width = nextWidth
       height = nextHeight
-      if (width && height) {
+      const isVisible = width > 0 && height > 0
+      if (isVisible) {
         const scale = Math.min(window.devicePixelRatio || 1, 1.75)
         canvas.width = Math.round(width * scale)
         canvas.height = Math.round(height * scale)
         context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
-        gradients = streams.map((stream) => streamGradient(context, height, stream))
         render()
       }
-      syncAnimation()
+      if (wasVisible !== isVisible) syncAnimation()
     }
 
     const observer = new ResizeObserver(resize)
