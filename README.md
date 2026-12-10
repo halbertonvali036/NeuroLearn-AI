@@ -1,54 +1,36 @@
 # NeuroLearn AI
 
-Team Inception · Ryze Hacks 2026
+**Team Inception · Ryze Hacks 2026**
 
-NeuroLearn AI is an adaptive learning workspace. A student takes a short diagnostic, sees which concepts need attention, plans and practices those concepts, then measures the change. This repository is a standalone, frontend-only demo with fictional records.
+An adaptive learning workspace: take a diagnostic, see the evidence behind concept mastery, schedule targeted practice, and measure the results. The React workspace runs either as the original local demo or against the ASP.NET Core API with PostgreSQL.
 
-## Run locally
+| Path | Purpose |
+| --- | --- |
+| [`frontend/`](frontend/) | React, Vite, TypeScript, Galaxy sidebar, demo and HTTP modes, Playwright |
+| [`backend/`](backend/) | .NET 10 solution, REST API, domain rules, Identity, EF Core, PostgreSQL migrations and xUnit |
+| [`docs/SETUP.md`](docs/SETUP.md) | Local database, migrations, API configuration, tests and deployment preparation |
+| [`PHASE2.md`](PHASE2.md) | API coverage, adaptive formula, verification and deferred work |
+| [`docs/PHASE1.md`](docs/PHASE1.md) | Historical frontend implementation report |
 
-Use Node.js **22.12+** and npm.
+## Quick start
+
+**Local demo** — Node.js 22.12+:
 
 ```sh
+cd frontend
 npm ci
 npm run dev
 ```
 
-Open the address printed by Vite (usually `http://localhost:5173`). The public site is at `/`; enter the demo workspace at `/app`. No environment variables or accounts are required.
+Open the Vite address. Demo mode uses fictional browser-local records. Start at **My Subjects → Computer Science → Open diagnostic**.
 
-## Try the hackathon workflow
+**PostgreSQL workspace** — .NET 10 SDK, PostgreSQL 18 (or compatible supported version), and Node.js 22.12+:
 
-1. Open **My Subjects → Computer Science → Open diagnostic**. Leave the difficulty at **Standard** and begin.
-2. Answer the first five questions. To see a specific mastery change, choose `4`, `The else block runs`, `2`, `To give a reusable operation a name`, then `9`. The score is **60%**, and Loops falls to **17% mastery**.
-3. Open **View Knowledge Map**. Select **Loops** and try the graph or accessible list. In **Study Planner**, the recommended practice list reflects the new mastery. Switch to **Weekly** to generate blocks around existing tasks.
-4. From the Loops details, choose **Ask AI Tutor**, then **Give me a starting hint**. The deterministic reply uses the Loops context. Choose **Start focused practice on Loops** and answer `3`, `12`, then `3 times`.
-5. At **100%** accuracy, Loops reaches **50% mastery**. Confirm it on the map and view the recorded practice session in **Overview** and **Learning Analytics**.
+1. Follow [local database setup](docs/SETUP.md#local-postgresql) and set a unique signing key and PostgreSQL connection string outside Git.
+2. Restore the EF tool, run `dotnet ef database update --project NeuroLearn.Infrastructure --startup-project NeuroLearn.API` from `backend/`, then run the API.
+3. Start the frontend with `VITE_API_MODE=real` and `VITE_API_BASE_URL=http://127.0.0.1:5080`. For the loopback example, open `http://127.0.0.1:5173`.
+4. Register, enter **My Subjects**, and copy **Computer Science** or create a subject, add a concept, and author a question. Complete a diagnostic and review **Knowledge Map**, **Study Planner**, and **Learning Analytics**.
 
-To start over, use **Settings → Reset demo data → Restore demo fixtures**.
+Development API reference: `http://127.0.0.1:5080/swagger`. Health endpoints: `/health/live` and `/health/ready`.
 
-## Checks
-
-```sh
-npm run typecheck
-npm run lint
-npm test
-npm run build
-npx playwright install chromium
-npm run test:browser
-```
-
-`npm run preview` serves the built frontend locally. See [PHASE1.md](PHASE1.md) for the implementation report, test coverage, demo limitations and planned ASP.NET Core API.
-
-## Project layout
-
-| Path | Responsibility |
-| --- | --- |
-| `src/app/` | App shell, shared local workspace, theme and language preferences |
-| `src/components/` | Brand and reusable shadcn-style/Radix UI primitives |
-| `src/features/` | Public, student and teacher pages grouped by feature |
-| `src/domain/` | Typed domain models, mastery, scoring, scheduling, prerequisite ordering and metrics |
-| `src/data/` | Fictional subject, question, activity and classroom fixtures |
-| `src/services/` | Demo repositories and gateways; separate API and transport types for Phase 2 |
-| `src/styles.css` | Design tokens, layout, responsive and accessibility styles |
-| `tests/` | Unit tests and Playwright Chromium checks |
-
-Authentication is a browser-local profile demo. Tutoring and document enrichment use deterministic fixtures, and uploaded file bytes are not persisted. Use fictional names and materials. No backend, inference provider, email delivery or deployment is configured.
+Real mode requires a private account and does not fall back to demo data. PDF/TXT text extraction uses PdfPig and UTF-8 decoding. AI inference, OCR, and embedding generation are not connected.

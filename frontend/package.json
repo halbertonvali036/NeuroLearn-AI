@@ -10,7 +10,8 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "tsx --test tests/unit/*.test.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:real": "playwright test --config playwright.real.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.0",

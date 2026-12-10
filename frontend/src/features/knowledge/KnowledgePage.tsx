@@ -1,32 +1,38 @@
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, GitBranch, List, MessageSquare, Network } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../../app/store'
-import { Button, Empty, PageHeading, Panel, Pill, Progress } from '../../components/ui'
+import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
 import { learningPath, prerequisiteOrder } from '../../domain/conceptGraph'
 import { masteryState } from '../../domain/learning'
+import { backendMode, http, toConcept } from '../../services/http'
+import type { Concept } from '../../domain/models'
 
-type ConceptNode = Node<{ name: string; mastery: number; selected: boolean; select: (id: string) => void }, 'concept'>
+const stateNames: Record<string, string> = { notAssessed: 'Not assessed', needsPractice: 'Needs practice', developing: 'Developing', proficient: 'Proficient', mastered: 'Mastered' }
+const labelFor = (concept: Concept) => stateNames[concept.masteryState ?? ''] ?? masteryState(concept.mastery)
+type ConceptNode = Node<{ concept: Concept; selected: boolean; select: (id: string) => void }, 'concept'>
 function GraphNode({ id, data }: NodeProps<ConceptNode>) {
-  const state = masteryState(data.mastery)
+  const state = labelFor(data.concept)
   return <div className="concept-node-wrap">
     <Handle type="target" position={Position.Top} isConnectable={false} />
-    <button type="button" className={`concept-node nodrag ${data.selected ? 'selected' : ''}`} aria-pressed={data.selected} onClick={() => data.select(id)}><span className="node-label">{data.name}</span>
-    <Pill tone={state.toLowerCase()}>{state} · {data.mastery}%</Pill></button><Handle type="source" position={Position.Bottom} isConnectable={false} />
+    <button type="button" className={`concept-node nodrag ${data.selected ? 'selected' : ''}`} aria-pressed={data.selected} onClick={() => data.select(id)}><span className="node-label">{data.concept.name}</span>
+    <Pill tone={state === 'Needs practice' ? 'weak' : state.toLowerCase()}>{state}{data.concept.evidenceCount !== 0 && ` · ${data.concept.mastery}%`}</Pill></button><Handle type="source" position={Position.Bottom} isConnectable={false} />
   </div>
 }
 const nodeTypes = { concept: GraphNode }
 
 export default function KnowledgePage() {
   const { t } = useTranslation()
-  const { subjects, concepts, preferences } = useWorkspace()
+  const { subjects, concepts, preferences, assessments } = useWorkspace()
   const [params, setParams] = useSearchParams()
   const subjectId = subjects.find((subject) => subject.id === params.get('subject'))?.id ?? subjects[0]?.id ?? ''
   const [list, setList] = useState(false)
-  const subjectConcepts = useMemo(() => concepts.filter((concept) => concept.subjectId === subjectId), [concepts, subjectId])
+  const map = useQuery({ queryKey: ['knowledge-map', subjectId, assessments[0]?.id, concepts], enabled: backendMode && !!subjectId, queryFn: () => http.knowledgeMap(subjectId) })
+  const subjectConcepts = useMemo(() => backendMode ? map.data?.nodes.map(toConcept) ?? [] : concepts.filter((concept) => concept.subjectId === subjectId), [concepts, subjectId, map.data])
   const selected = subjectConcepts.find((concept) => concept.id === params.get('concept')) ?? subjectConcepts[0]
   const select = useMemo(() => (id: string) => setParams({ subject: subjectId, concept: id }, { replace: true }), [setParams, subjectId])
   const graph = useMemo(() => {
@@ -38,11 +44,11 @@ export default function KnowledgePage() {
       const column = [...positions.values()].filter((value) => value === depth).length
       positions.set(concept.id, depth)
       parents.forEach((source) => edges.push({ id: `${source}-${concept.id}`, source, target: concept.id, markerEnd: { type: MarkerType.ArrowClosed } }))
-      return { id: concept.id, type: 'concept', position: { x: column * 225, y: depth * 115 }, data: { name: concept.name, mastery: concept.mastery, selected: selected?.id === concept.id, select }, draggable: false, connectable: false }
+      return { id: concept.id, type: 'concept', position: { x: column * 225, y: depth * 115 }, data: { concept, selected: selected?.id === concept.id, select }, draggable: false, connectable: false }
     })
     return { nodes, edges }
   }, [subjectConcepts, selected?.id, select])
-  const recommendations = learningPath(subjectConcepts)
+  const recommendations = backendMode ? (map.data?.recommendations ?? []).flatMap(({ conceptId }) => subjectConcepts.find((concept) => concept.id === conceptId) ?? []) : learningPath(subjectConcepts)
   return <>
     <PageHeading eyebrow="YOUR LEARNING MODEL" title={t('Knowledge Map')} description={t('See how concepts connect, where you’re strong and what to practice next.')} />
     <div className="feature-toolbar"><label className="inline-label">{t('Subject')} <select value={subjectId} onChange={(event) => setParams({ subject: event.target.value })}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
@@ -50,20 +56,21 @@ export default function KnowledgePage() {
     </div>
     <div className="split-layout graph-layout">
       <Panel title={list ? 'Concept list' : 'Concept graph'} subtitle={list ? 'Browse concepts and their prerequisites.' : 'Select a node to explore a concept.'}>
-        {!selected ? <Empty title="No concepts yet" action={<Button asChild><Link to="/app/subjects">Manage subjects</Link></Button>} /> : list ? <ul className="concept-list">{subjectConcepts.map((concept) => <li key={concept.id}><button type="button" aria-pressed={selected.id === concept.id} onClick={() => select(concept.id)}><strong>{concept.name}</strong><span>{concept.mastery}% · {masteryState(concept.mastery)}</span></button>{concept.prerequisites.length > 0 && <small>Requires {concept.prerequisites.map((id) => concepts.find((item) => item.id === id)?.name).filter(Boolean).join(', ')}</small>}</li>)}</ul> :
+        {map.isError ? <ErrorState message="Could not load this knowledge map." retry={() => void map.refetch()} /> : backendMode && !!subjectId && map.isPending ? <Skeleton label="Loading knowledge map" /> : !selected ? <Empty title="No concepts yet" action={<Button asChild><Link to="/app/subjects">Manage subjects</Link></Button>} /> : list ? <ul className="concept-list">{subjectConcepts.map((concept) => <li key={concept.id}><button type="button" aria-pressed={selected.id === concept.id} onClick={() => select(concept.id)}><strong>{concept.name}</strong><span>{concept.evidenceCount !== 0 && `${concept.mastery}% · `}{labelFor(concept)}</span></button>{concept.prerequisites.length > 0 && <small>Requires {concept.prerequisites.map((id) => concepts.find((item) => item.id === id)?.name).filter(Boolean).join(', ')}</small>}</li>)}</ul> :
           <div className="graph-canvas"><ReactFlow key={subjectId} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.25 }} minZoom={0.25} maxZoom={2} colorMode={preferences.theme}
             nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
           ><Background gap={20} /><Controls showInteractive={false} /></ReactFlow></div>}
-        <div className="actions legend"><Pill tone="weak">Weak &lt; 50%</Pill><Pill tone="developing">Developing 50–74%</Pill><Pill tone="mastered">Mastered ≥ 75%</Pill></div>
+        <div className="actions legend"><Pill tone="weak">{backendMode ? 'Needs practice < 50%' : 'Weak < 50%'}</Pill><Pill tone="developing">{backendMode ? 'Developing 50–69%' : 'Developing 50–74%'}</Pill><Pill tone="mastered">{backendMode ? 'Mastered ≥ 85%' : 'Mastered ≥ 75%'}</Pill></div>
       </Panel>
       {selected && <div className="stack"><Panel title={selected.name} subtitle={selected.topic}>
-        <div className="between"><Pill tone={masteryState(selected.mastery).toLowerCase()}>{masteryState(selected.mastery)}</Pill><strong>{selected.mastery}% mastery</strong></div>
-        <Progress value={selected.mastery} label={`${selected.name} mastery`} /><p className="muted">{selected.summary}</p>
+        <div className="between"><Pill tone={labelFor(selected).toLowerCase()}>{labelFor(selected)}</Pill>{selected.evidenceCount !== 0 && <strong>{selected.mastery}% mastery</strong>}</div>
+        {selected.evidenceCount !== 0 && <Progress value={selected.mastery} label={`${selected.name} mastery`} />}
+        {backendMode && <p className="muted">{selected.evidenceCount ?? 0} scored answers</p>}<p className="muted">{selected.summary}</p>
         <h3><GitBranch size={15} /> Prerequisites</h3><div className="actions">{selected.prerequisites.length ? selected.prerequisites.map((id) => <Button key={id} size="small" onClick={() => select(id)}>{concepts.find((item) => item.id === id)?.name}</Button>) : <span className="muted">No prerequisites.</span>}</div>
         <div className="stack compact"><Button variant="primary" asChild><Link to={`/app/tutor?subject=${subjectId}&concept=${selected.id}`}><MessageSquare size={16} /> {t('Ask AI Tutor')}</Link></Button>
           <Button asChild><Link to={`/app/exams?subject=${subjectId}&concept=${selected.id}&mode=practice`}>{t('Start focused practice')} <ArrowRight size={16} /></Link></Button></div>
       </Panel>
-      <Panel title={t('Recommended learning path')}>{recommendations.length ? <ol className="path-list">{recommendations.map((concept) => <li key={concept.id}><button type="button" onClick={() => select(concept.id)}>{concept.name}</button><small>{concept.mastery}%</small></li>)}</ol> : <p className="muted">All mapped concepts are mastered.</p>}</Panel></div>}
+      <Panel title={t('Recommended learning path')}>{recommendations.length ? <ol className="path-list">{recommendations.map((concept) => <li key={concept.id}><button type="button" onClick={() => select(concept.id)}>{concept.name}</button><small>{concept.evidenceCount === 0 ? 'Diagnose' : `${concept.mastery}%`}</small></li>)}</ol> : <p className="muted">{backendMode ? 'No immediate practice recommendations.' : 'All mapped concepts are mastered.'}</p>}</Panel></div>}
     </div>
   </>
 }

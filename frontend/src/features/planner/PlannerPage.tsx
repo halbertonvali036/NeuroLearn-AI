@@ -1,11 +1,13 @@
 import { CalendarDays, Check, Clock3, Plus, Sparkles } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useApp, useWorkspace } from '../../app/store'
-import { Button, Empty, Modal, PageHeading, Panel, Pill } from '../../components/ui'
+import { notifyApiError, useApp, useWorkspace } from '../../app/store'
+import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
 import { day, displayDay, newId, now, scheduleStudy, weakConcepts } from '../../domain/learning'
 import type { Task } from '../../domain/models'
+import { backendMode, http } from '../../services/http'
 
 export default function PlannerPage() {
   const { t } = useTranslation()
@@ -14,13 +16,34 @@ export default function PlannerPage() {
   const [week, setWeek] = useState(false)
   const [params] = useSearchParams()
   const requestedDate = params.get('date') ?? ''
-  const [selectedDate, setSelectedDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(Date.parse(requestedDate)) ? requestedDate : day())
+  const [selectedDate, setSelectedDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(Date.parse(requestedDate)) ? requestedDate :
+    backendMode && workspace.preferences.timeZone ? new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: workspace.preferences.timeZone }).format() : day())
   const [available, setAvailable] = useState(90)
   const [editing, setEditing] = useState<Task | 'new'>()
+  const [busy, setBusy] = useState(false)
+  const [warnings, setWarnings] = useState<string[]>([])
   const dates = Array.from({ length: week ? 7 : 1 }, (_, index) => day(new Date(`${selectedDate}T12:00:00`), index))
-  const weak = weakConcepts(workspace.concepts)
+  const serverTasks = useQuery({ queryKey: ['tasks', selectedDate, dates.at(-1)], enabled: backendMode,
+    queryFn: () => http.tasks(selectedDate, dates.at(-1)!) })
+  const weak = backendMode ? workspace.concepts.filter((concept) => !!concept.evidenceCount && concept.mastery < 70) : weakConcepts(workspace.concepts)
 
-  function autoPlan() {
+  async function mutate(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    try { await action(); await Promise.all([useApp.getState().refresh(), serverTasks.refetch()]) }
+    catch (error) { notifyApiError(error) }
+    finally { setBusy(false) }
+  }
+
+  function autoPlan(regenerate = false) {
+    if (backendMode) {
+      void mutate(async () => {
+        const result = await http.generatePlan(selectedDate, dates.length, available, regenerate)
+        setWarnings(result.warnings)
+        notify(result.tasks.length ? `Scheduled ${result.tasks.filter((task) => task.kind === 'study').length} practice blocks.` : 'No new study blocks were scheduled.')
+      })
+      return
+    }
     const base = workspace.tasks
     const additions = scheduleStudy(workspace.concepts, base, new Date(`${selectedDate}T12:00:00`), available, dates.length)
     if (!additions.length) { notify('No new blocks fit, or your weak concepts are already scheduled.'); return }
@@ -28,6 +51,7 @@ export default function PlannerPage() {
     notify(`Scheduled ${additions.filter((task) => task.kind === 'study').length} practice blocks.`)
   }
   function toggle(task: Task) {
+    if (backendMode) { void mutate(async () => { await http.completeTask(task.id, !task.done) }); return }
     const concept = workspace.concepts.find((item) => item.id === task.conceptId)
     update((current) => ({
       ...current,
@@ -44,6 +68,18 @@ export default function PlannerPage() {
     const original = editing !== 'new' ? editing : undefined
     const kind = String(form.get('kind')) as Task['kind']
     const task: Task = { id: original?.id ?? newId(), title, date: String(form.get('date')), priority: String(form.get('priority')) as Task['priority'], minutes: kind === 'deadline' ? 0 : Number(form.get('minutes')), kind, done: original?.done ?? false, conceptId: original?.conceptId, generated: original?.generated }
+    if (backendMode) {
+      void mutate(async () => {
+        const time = String(form.get('time') ?? '').split(':')
+        task.startMinute = time.length === 2 ? Number(time[0]) * 60 + Number(time[1]) : undefined
+        task.locked = form.get('locked') === 'on'
+        await http.saveTask(task, !!original)
+        if (!dates.includes(task.date)) setSelectedDate(task.date)
+        setEditing(undefined)
+        notify(original ? 'Task updated.' : 'Task added.')
+      })
+      return
+    }
     update((current) => ({ ...current, tasks: original ? current.tasks.map((item) => item.id === task.id ? task : item) : [...current.tasks, task] }))
     if (!dates.includes(task.date)) setSelectedDate(task.date)
     setEditing(undefined)
@@ -55,12 +91,14 @@ export default function PlannerPage() {
     <div className="split-layout">
       <Panel title={t('Schedule')} action={<div className="actions"><Button size="small" aria-pressed={!week} onClick={() => setWeek(false)}>{t('Daily')}</Button><Button size="small" aria-pressed={week} onClick={() => setWeek(true)}>{t('Weekly')}</Button></div>}>
         <label className="inline-label">Starting date <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value) }} /></label>
+        {backendMode && serverTasks.isPending && <Skeleton label="Loading study schedule" />}
+        {serverTasks.isError && <ErrorState message="Couldn’t load the study schedule." retry={() => void serverTasks.refetch()} />}
         {dates.map((date) => {
-          const tasks = workspace.tasks.filter((task) => task.date === date)
+          const tasks = (backendMode ? serverTasks.data ?? [] : workspace.tasks).filter((task) => task.date === date)
           return <div className="schedule-day" key={date}><h3><CalendarDays size={16} />{displayDay(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
             {!tasks.length ? <p className="muted">Nothing scheduled.</p> : tasks.map((task) => {
               const concept = workspace.concepts.find((item) => item.id === task.conceptId)
-              return <div className="row schedule-row" key={task.id}><label className="task-label"><input type="checkbox" checked={task.done} onChange={() => toggle(task)} /><span className={task.done ? 'done' : ''}>{task.title}<small>{task.kind === 'deadline' ? 'Deadline' : `${task.minutes} min · ${task.kind}`}</small></span></label>
+              return <div className="row schedule-row" key={task.id}><label className="task-label"><input type="checkbox" checked={task.done} disabled={busy} onChange={() => toggle(task)} /><span className={task.done ? 'done' : ''}>{task.title}<small>{task.kind === 'deadline' ? 'Deadline' : `${task.startMinute != null ? `${formatTime(task.startMinute)} · ` : ''}${task.minutes} min · ${task.kind}`}</small>{task.reason && <small>{task.reason}</small>}</span></label>
                 <div className="actions"><Pill tone={task.priority === 'High' ? 'weak' : undefined}>{task.priority}</Pill>{concept && task.kind === 'study' && <Button asChild size="small"><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>Practice</Link></Button>}<Button size="small" variant="ghost" aria-label={`Reschedule ${task.title}`} onClick={() => setEditing(task)}>Edit</Button></div></div>
             })}
           </div>
@@ -69,7 +107,9 @@ export default function PlannerPage() {
       <div className="stack">
         <Panel title="Auto-schedule" subtitle="Short practice blocks fit around existing tasks. A 5-minute break separates generated blocks.">
           <div className="form-stack"><label><Clock3 size={15} /> Available minutes per day<input type="number" min={15} max={120} value={available} onChange={(event) => setAvailable(event.target.valueAsNumber || 0)} /></label>
-          <Button variant="primary" disabled={available < 15 || available > 120} onClick={autoPlan}><Sparkles size={16} /> {t('Generate study blocks')}</Button></div>
+          <Button variant="primary" disabled={busy || available < 15 || available > 120} onClick={() => autoPlan()}><Sparkles size={16} /> {t('Generate study blocks')}</Button>
+          {backendMode && <Button disabled={busy || available < 15 || available > 120} onClick={() => autoPlan(true)}>Regenerate unlocked blocks</Button>}</div>
+          {warnings.length > 0 && <ul className="muted list-disc pl-5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
         </Panel>
         <Panel title={t('Recommended practice')} subtitle="Based on your latest concept mastery.">
           {weak.length ? <div className="rows">{weak.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{concept.mastery}% mastery</p></div><Button size="small" asChild><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>Practice {concept.name}</Link></Button></div>)}</div> : <Empty title="No weak concepts" description="Run a diagnostic to uncover new practice opportunities." />}
@@ -81,8 +121,11 @@ export default function PlannerPage() {
         <label>Task title<input name="title" required maxLength={90} defaultValue={original?.title} /></label>
         <div className="form-grid"><label>Date<input type="date" name="date" required defaultValue={original?.date ?? selectedDate} /></label><label>Minutes<input type="number" name="minutes" min={5} max={120} required defaultValue={original?.minutes || 25} /></label></div>
         <div className="form-grid"><label>Type<select name="kind" defaultValue={original?.kind ?? 'study'}><option value="study">Study</option><option value="break">Break</option><option value="deadline">Exam deadline</option></select></label><label>Priority<select name="priority" defaultValue={original?.priority ?? 'Medium'}><option>High</option><option>Medium</option><option>Low</option></select></label></div>
-        <Button type="submit" variant="primary"><Check size={16} /> Save task</Button>
+        {backendMode && <><label>Start time (optional)<input name="time" type="time" defaultValue={original?.startMinute != null ? formatTime(original.startMinute) : ''} /></label><label className="checkbox-row"><input type="checkbox" name="locked" defaultChecked={original?.locked} /> Keep this task when regenerating</label></>}
+        <Button type="submit" variant="primary" disabled={busy}><Check size={16} /> Save task</Button>
       </form>
     </Modal>
   </>
 }
+
+const formatTime = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`

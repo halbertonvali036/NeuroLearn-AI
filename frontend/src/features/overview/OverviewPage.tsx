@@ -1,11 +1,13 @@
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, Clock3, Code2, Compass, FlaskConical, GraduationCap, Sigma, Sparkles, Target } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../../app/store'
-import { Button, Empty, PageHeading, Panel, Pill, Progress } from '../../components/ui'
+import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
 import { displayDay } from '../../domain/learning'
 import { learningMetrics } from '../../domain/metrics'
+import { backendMode, http } from '../../services/http'
 
 const subjectIcons = { cs: Code2, math: Sigma, english: BookOpen, physics: FlaskConical }
 const duration = (minutes: number) => minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
@@ -27,14 +29,26 @@ export default function OverviewPage() {
   const { t } = useTranslation()
   const workspace = useWorkspace()
   const metrics = learningMetrics(workspace)
+  const server = useQuery({
+    queryKey: ['dashboard', workspace.assessments[0]?.id, workspace.study[0]?.id, workspace.tasks, workspace.concepts],
+    enabled: backendMode, queryFn: http.dashboard,
+  })
+  if (backendMode && server.isPending) return <Skeleton label="Loading dashboard" />
+  if (server.isError) return <ErrorState message="Could not load your dashboard." retry={() => void server.refetch()} />
+  if (server.data) {
+    metrics.weeklyMinutes = server.data.weeklyStudyMinutes
+    metrics.dailyTasks = server.data.dailyTasks
+    metrics.upcoming = server.data.upcomingAssessments
+    metrics.mastered = server.data.masteredConcepts
+  }
   const firstName = workspace.profile?.name.split(/\s/)[0] ?? 'Alex'
   const weak = metrics.weak[0]
   const next = metrics.upcoming[0]
   const difference = metrics.weeklyMinutes - metrics.previousMinutes
   const statItems = [
-    { label: t('Subject mastery'), value: `${metrics.mastery}%`, caption: `Across ${metrics.subjects.length} subjects`, icon: Target, tone: 'violet' },
+    { label: t('Subject mastery'), value: server.data ? server.data.mastery === null ? '—' : `${server.data.mastery}%` : `${metrics.mastery}%`, caption: server.data ? `${server.data.assessedConcepts} assessed concepts` : `Across ${metrics.subjects.length} subjects`, icon: Target, tone: 'violet' },
     { label: t('Study time'), value: duration(metrics.weeklyMinutes), caption: `${difference >= 0 ? '+' : '−'}${Math.abs(difference)} min vs. prior week`, icon: Clock3, tone: 'blue' },
-    { label: t('Concepts mastered'), value: `${metrics.mastered} / ${workspace.concepts.length}`, caption: 'Mastery of 75% or higher', icon: GraduationCap, tone: 'mastered' },
+    { label: t('Concepts mastered'), value: `${metrics.mastered} / ${workspace.concepts.length}`, caption: `Mastery of ${backendMode ? 85 : 75}% or higher`, icon: GraduationCap, tone: 'mastered' },
     { label: t('Upcoming assessments'), value: String(metrics.upcoming.length).padStart(2, '0'), caption: next ? `Next on ${displayDay(next.date)}` : 'No upcoming deadlines', icon: CalendarDays, tone: 'amber' },
   ]
   return <>
@@ -60,7 +74,7 @@ export default function OverviewPage() {
       <Panel title={t('Subject mastery')} subtitle="Current understanding by subject" action={<Button asChild size="small" variant="ghost"><Link to="/app/subjects">{t('View all')} <ArrowRight size={14} /></Link></Button>}>
         {metrics.subjects.length ? <div className="subject-progress">{metrics.subjects.map((subject) => {
           const Icon = subjectIcons[subject.id as keyof typeof subjectIcons] ?? BookOpen
-          return <Link key={subject.id} className="subject-progress-item" to={`/app/subjects?subject=${subject.id}`}><span className={`icon-box tone-${subject.color}`}><Icon size={17} /></span><div><div className="between"><strong>{subject.name}</strong><span>{subject.mastery}%</span></div><Progress value={subject.mastery} label={`${subject.name} mastery`} tone={subject.color} /></div></Link>
+          return <Link key={subject.id} className="subject-progress-item" to={`/app/subjects?subject=${subject.id}`}><span className={`icon-box tone-${subject.color}`}><Icon size={17} /></span><div><div className="between"><strong>{subject.name}</strong><span>{backendMode && !subject.assessed ? 'Not assessed' : `${subject.mastery}%`}</span></div><Progress value={subject.mastery} label={`${subject.name} mastery`} tone={subject.color} /></div></Link>
         })}</div> : <Empty title="No subjects added yet" />}
       </Panel>
       <Panel title={t('Daily study plan')} subtitle={`${metrics.dailyTasks.filter((task) => task.done).length} of ${metrics.dailyTasks.length} tasks completed`} action={<Button asChild size="small" variant="ghost"><Link to="/app/planner">{t('View all')} <ArrowRight size={14} /></Link></Button>}>

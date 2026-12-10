@@ -38,7 +38,7 @@ React, strict TypeScript and Vite power the SPA. Tailwind, CSS design tokens, sh
 
 ## Future ASP.NET Core contracts
 
-[`src/services/contracts.ts`](src/services/contracts.ts) defines mock gateways separately from `LearningApi`, `SessionApi`, future request/result DTOs and `ApiProblem`. Suggested `/api/v1` mappings:
+[`frontend/src/services/contracts.ts`](../frontend/src/services/contracts.ts) defines the original mock gateways and API proposals. This historical table preceded the actual Phase 2 API documented in [PHASE2.md](../PHASE2.md):
 
 | Surface | Proposed routes and contract |
 | --- | --- |
@@ -68,7 +68,7 @@ npm ci
 npm run dev
 ```
 
-Node 22.12+ recommended. Run the commands in the [README](README.md#checks) for verification.
+Node 22.12+ recommended. Run the frontend commands in [SETUP.md](SETUP.md#verification-commands) from `frontend/`.
 
 ## Verification results
 

@@ -2,17 +2,20 @@ import { average, day, weakConcepts } from './learning'
 import type { Workspace } from './models'
 
 export function learningMetrics(workspace: Workspace, date = new Date()) {
-  const today = day(date)
-  const week = day(date, -6)
-  const subjects = workspace.subjects.map((subject) => ({
-    ...subject,
-    mastery: average(workspace.concepts.filter((concept) => concept.subjectId === subject.id).map((concept) => concept.mastery)),
-  }))
+  const formatter = workspace.preferences.timeZone && new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: workspace.preferences.timeZone })
+  const calendarDay = (timestamp: Date) => formatter ? formatter.format(timestamp) : day(timestamp)
+  const today = calendarDay(date)
+  const calendar = new Date(`${today}T12:00:00`)
+  const week = day(calendar, -6)
+  const subjects = workspace.subjects.map((subject) => {
+    const measured = workspace.concepts.filter((concept) => concept.subjectId === subject.id && concept.evidenceCount !== 0)
+    return { ...subject, mastery: average(measured.map((concept) => concept.mastery)), assessed: measured.length }
+  })
   const studySeries = Array.from({ length: 7 }, (_, index) => {
-    const current = day(date, index - 6)
+    const current = day(calendar, index - 6)
     return {
       date: current,
-      minutes: workspace.study.filter((entry) => day(new Date(entry.at)) === current).reduce((sum, entry) => sum + entry.minutes, 0),
+      minutes: workspace.study.filter((entry) => calendarDay(new Date(entry.at)) === current).reduce((sum, entry) => sum + entry.minutes, 0),
     }
   })
   const trend = [...workspace.assessments].reverse().map((assessment) => ({
@@ -31,8 +34,8 @@ export function learningMetrics(workspace: Workspace, date = new Date()) {
     weak: weakConcepts(workspace.concepts),
     weeklyMinutes: studySeries.reduce((sum, entry) => sum + entry.minutes, 0),
     previousMinutes: workspace.study.filter((entry) => {
-      const entryDay = day(new Date(entry.at))
-      return entryDay >= day(date, -13) && entryDay < week
+      const entryDay = calendarDay(new Date(entry.at))
+      return entryDay >= day(calendar, -13) && entryDay < week
     }).reduce((sum, entry) => sum + entry.minutes, 0),
     dailyTasks: workspace.tasks.filter((task) => task.date === today && task.kind === 'study'),
     upcoming: workspace.tasks.filter((task) => task.kind === 'deadline' && task.date >= today && !task.done).sort((a, b) => a.date.localeCompare(b.date)),

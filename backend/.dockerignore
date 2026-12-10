@@ -1,0 +1,13 @@
+**/bin
+**/obj
+**/TestResults
+**/private-uploads
+**/key-ring
+**/.env*
+**/*.pem
+**/*.pfx
+**/*.key
+**/*.dump
+**/*.backup
+**/*.sql.gz
+.git

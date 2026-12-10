@@ -11,7 +11,7 @@ export const displayDay = (date: string, options: Intl.DateTimeFormatOptions = {
   new Date(date.length === 10 ? `${date}T12:00:00` : date).toLocaleDateString(document.documentElement.lang || 'en', options)
 export const average = (values: number[]) => values.length ? Math.round(values.reduce((sum, n) => sum + n, 0) / values.length) : 0
 export const masteryState = (value: number) => value < 50 ? 'Weak' : value < 75 ? 'Developing' : 'Mastered'
-export const weakConcepts = (concepts: Concept[]) => concepts.filter((c) => c.mastery < 50).sort((a, b) => a.mastery - b.mastery)
+export const weakConcepts = (concepts: Concept[]) => concepts.filter((c) => c.evidenceCount !== 0 && c.mastery < 50).sort((a, b) => a.mastery - b.mastery)
 export const score = (answers: Answer[]) => average(answers.map((answer) => answer.correct ? 100 : 0))
 
 export function updateMastery(concepts: Concept[], answers: Answer[], mode: AssessmentMode) {

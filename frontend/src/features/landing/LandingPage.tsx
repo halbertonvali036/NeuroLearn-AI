@@ -7,6 +7,8 @@ import { useWorkspace } from '../../app/store'
 import { Brand } from '../../components/Brand'
 import { Button, Pill, Progress } from '../../components/ui'
 import { learningMetrics } from '../../domain/metrics'
+import { createFixture } from '../../data/fixtures'
+import { backendMode } from '../../services/http'
 
 const previewTabs = [
   { name: 'Knowledge Map', icon: Network },
@@ -24,18 +26,20 @@ const stages = [
 ]
 
 function Preview() {
-  const workspace = useWorkspace()
+  const current = useWorkspace()
+  const [sample] = useState(() => backendMode ? createFixture() : undefined)
+  const workspace = sample ?? current
   const metrics = learningMetrics(workspace)
   const [tab, setTab] = useState<(typeof previewTabs)[number]['name']>('Knowledge Map')
   const [active, setActive] = useState('loops')
   const cs = workspace.concepts.filter((concept) => concept.subjectId === 'cs')
   const node = cs.find((concept) => concept.id === active) ?? cs[0]
   return <div className="preview-frame" id="product-preview">
-    <div className="preview-top"><span><i /><i /><i /></span><span>NeuroLearn / Student workspace</span><Pill tone="violet">LIVE DEMO</Pill></div>
+    <div className="preview-top"><span><i /><i /><i /></span><span>NeuroLearn / Student workspace</span><Pill tone="violet">{backendMode ? 'FICTIONAL PREVIEW' : 'LIVE DEMO'}</Pill></div>
     <div className="preview-body">
       <div className="preview-sidebar"><div className="preview-label">WORKSPACE PREVIEW</div>{previewTabs.map(({ name, icon: Icon }) => <button type="button" aria-pressed={tab === name} key={name} onClick={() => setTab(name)}><Icon size={16} />{name}</button>)}</div>
       <div className="preview-content">
-        <div className="between"><div><p className="eyebrow"><Code2 size={15} /> COMPUTER SCIENCE</p><h2>{tab}</h2></div><Link className="text-link" to={tab === 'Knowledge Map' ? '/app/map?subject=cs' : tab === 'Adaptive Exams' ? '/app/exams?subject=cs' : '/app/planner'}>Open in demo <ArrowUp /></Link></div>
+        <div className="between"><div><p className="eyebrow"><Code2 size={15} /> COMPUTER SCIENCE</p><h2>{tab}</h2></div><Link className="text-link" to={tab === 'Knowledge Map' ? '/app/map?subject=cs' : tab === 'Adaptive Exams' ? '/app/exams?subject=cs' : '/app/planner'}>{backendMode ? 'Open workspace' : 'Open in demo'} <ArrowUp /></Link></div>
         {tab === 'Knowledge Map' ? node ? <div className="preview-map">
           <div className="preview-network">
             {cs.slice(0, 6).map((concept) => <button type="button" key={concept.id} aria-pressed={node.id === concept.id} className={concept.mastery < 50 ? 'preview-node weak-node' : 'preview-node'} onClick={() => setActive(concept.id)}><i /><span>{concept.name}</span><strong>{concept.mastery}%</strong></button>)}
@@ -53,7 +57,7 @@ export default function LandingPage() {
   const { t } = useTranslation()
   return <div className="public-shell landing">
     <a className="skip-link" href="#landing-content">{t('Skip to content')}</a>
-    <header className="public-header"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#workflow">How it works</a><a href="#features">Features</a><a href="#accessibility">Accessibility</a></nav><div className="actions"><ThemeToggle /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to="/app">{t('Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
+    <header className="public-header"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#workflow">How it works</a><a href="#features">Features</a><a href="#accessibility">Accessibility</a></nav><div className="actions"><ThemeToggle /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to={backendMode ? '/auth/register' : '/app'}>{backendMode ? 'Create account' : t('Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
     <main id="landing-content" tabIndex={-1}>
       <section className="landing-hero">
         <div className="landing-grid" aria-hidden="true" />
@@ -62,7 +66,7 @@ export default function LandingPage() {
           <h1>Know what to study <em>next.</em></h1>
           <p>Turn class notes, practice and a busy schedule into a learning plan that shows where to focus and what you’ve improved.</p>
           <div className="actions"><Button variant="primary" asChild><Link to="/app">Explore the workspace <ArrowRight size={18} /></Link></Button><Button asChild><a href="#product-preview">See the product <ArrowDown size={17} /></a></Button></div>
-          <small>Interactive demo with fictional data. No account required.</small>
+          <small>{backendMode ? 'Fictional preview below. An account is required to save your progress.' : 'Interactive demo with fictional data. No account required.'}</small>
         </div>
         <Preview />
       </section>
@@ -74,13 +78,13 @@ export default function LandingPage() {
         <div className="section-intro"><p className="eyebrow">THE LEARNING WORKSPACE</p><h2>One place for the work between classes.</h2></div>
         <div className="feature-grid">
           <article className="panel"><span className="icon-box tone-violet"><Map size={22} /></span><h3>See your knowledge gaps</h3><p>Explore prerequisites and mastery. Complete a diagnostic to see your map change.</p><Link to="/app/map" className="text-link">Explore Knowledge Map <ArrowRight size={16} /></Link></article>
-          <article className="panel"><span className="icon-box tone-blue"><MessageSquare size={22} /></span><h3>Get a hint when you’re stuck</h3><p>Choose how much help you want. The demo tutor uses preset responses with concept or document context.</p><Link to="/app/tutor" className="text-link">Try the demo tutor <ArrowRight size={16} /></Link></article>
+          <article className="panel"><span className="icon-box tone-blue"><MessageSquare size={22} /></span><h3>Get a hint when you’re stuck</h3><p>{backendMode ? 'Private document extraction is available. AI tutoring is planned for a later phase.' : 'Choose how much help you want. The demo tutor uses preset responses with concept or document context.'}</p><Link to={backendMode ? '/app/documents' : '/app/tutor'} className="text-link">{backendMode ? 'Open Smart Documents' : 'Try the demo tutor'} <ArrowRight size={16} /></Link></article>
           <article className="panel"><span className="icon-box tone-mastered"><BookOpen size={22} /></span><h3>Put study time to work</h3><p>Schedule practice for weaker concepts, review flashcards and log focus sessions.</p><Link to="/app/planner" className="text-link">Open Study Planner <ArrowRight size={16} /></Link></article>
         </div>
       </section>
       <section className="landing-section landing-access" id="accessibility"><div><p className="eyebrow"><Accessibility size={18} /> ACCESSIBLE BY DESIGN</p><h2>Make the workspace work for you.</h2><p>Adjust text size, contrast and reading spacing. Browse your concepts in a keyboard-accessible list or try the simplified reader and browser speech tools.</p></div><Button asChild><Link to="/app/accessibility">Explore accessibility <ArrowRight size={17} /></Link></Button></section>
-      <section className="landing-section landing-cta"><p className="eyebrow">START WITH ONE CONCEPT</p><h2>What will you work on today?</h2><Button variant="primary" asChild><Link to="/app">Enter the demo <ArrowRight size={17} /></Link></Button></section>
+      <section className="landing-section landing-cta"><p className="eyebrow">START WITH ONE CONCEPT</p><h2>What will you work on today?</h2><Button variant="primary" asChild><Link to="/app">{backendMode ? 'Open workspace' : 'Enter the demo'} <ArrowRight size={17} /></Link></Button></section>
     </main>
-    <footer className="public-footer"><Brand /><p>Team Inception · Ryze Hacks 2026</p><div className="actions"><Link to="/auth/login">Demo sign-in</Link><Link to="/app/settings">Workspace settings</Link></div></footer>
+    <footer className="public-footer"><Brand /><p>Team Inception · Ryze Hacks 2026</p><div className="actions"><Link to="/auth/login">{backendMode ? 'Sign in' : 'Demo sign-in'}</Link><Link to="/app/settings">Workspace settings</Link></div></footer>
   </div>
 }

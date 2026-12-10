@@ -1,0 +1,194 @@
+using System.Security.Claims;
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
+using NeuroLearn.API;
+using NeuroLearn.Application;
+using NeuroLearn.Infrastructure;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher")).ToArray());
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+var connection = builder.Configuration.GetConnectionString("Main");
+if (string.IsNullOrWhiteSpace(connection))
+    throw new InvalidOperationException("Set ConnectionStrings__Main to a PostgreSQL connection string.");
+var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ??
+    (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://127.0.0.1:5173"] : []);
+if (origins.Any(origin => !Uri.TryCreate(origin, UriKind.Absolute, out var url) || url.GetLeftPart(UriPartial.Authority) != origin ||
+    !string.IsNullOrEmpty(url.UserInfo) || (url.Scheme != "https" && !(builder.Environment.IsDevelopment() && url.IsLoopback && url.Scheme == "http"))))
+    throw new InvalidOperationException("Configure exact HTTPS CORS origins, or loopback HTTP origins in development.");
+var secureCookie = !builder.Environment.IsDevelopment() || !builder.Configuration.GetValue<bool>("Auth:AllowInsecureLoopbackCookie");
+var crossSite = builder.Configuration.GetValue<bool>("Auth:CrossSiteCookies");
+if (crossSite && !secureCookie) throw new InvalidOperationException("Cross-site cookies require HTTPS.");
+builder.Services.AddSingleton(new SessionCookies(secureCookie, crossSite ? SameSiteMode.None : SameSiteMode.Strict, origins.ToHashSet(StringComparer.OrdinalIgnoreCase)));
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.WithOrigins(origins)
+    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
+    .WithHeaders("Authorization", "Content-Type", "X-NeuroLearn-Session").AllowCredentials()));
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 6 * 1024 * 1024);
+builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 5 * 1024 * 1024);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddDbContext<LearningDb>(options => options.UseNpgsql(connection));
+builder.Services.AddIdentityCore<User>(options =>
+{
+    options.User.RequireUniqueEmail = true;
+    options.User.AllowedUserNameCharacters = null!;
+    options.Password.RequiredLength = 12;
+    options.Password.RequireUppercase = false;
+    options.Password.RequireLowercase = false;
+    options.Password.RequireNonAlphanumeric = false;
+    options.Password.RequireDigit = false;
+    options.Lockout.AllowedForNewUsers = true;
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+})
+    .AddRoles<IdentityRole<Guid>>().AddEntityFrameworkStores<LearningDb>().AddSignInManager().AddDefaultTokenProviders();
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMinutes(30));
+var protection = builder.Services.AddDataProtection().SetApplicationName("NeuroLearn.API");
+if (builder.Configuration["Auth:KeyRingPath"] is { Length: > 0 } path)
+    protection.PersistKeysToFileSystem(new DirectoryInfo(path));
+builder.Services.AddAccessTokens(builder.Configuration);
+builder.Services.AddAuthorizationBuilder().AddPolicy("classroomTeacher", policy => policy.RequireRole("Teacher"));
+builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Configuration.GetSection("Files"));
+builder.Services.Configure<ResetEmailOptions>(builder.Configuration.GetSection("ResetEmail"));
+builder.Services.AddOptions<AiProviderOptions>().BindConfiguration("AI")
+    .Validate(options => options.TimeoutSeconds is >= 5 and <= 120 && options.MaxRetries is >= 0 and <= 3,
+        "AI timeout and retries must be bounded.").ValidateOnStart();
+builder.Services.AddSingleton<ITutorService, UnavailableTutor>();
+builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
+builder.Services.AddSingleton<IPasswordResetDelivery, ResetDelivery>();
+builder.Services.AddScoped<Sessions>();
+builder.Services.AddScoped<CurriculumService>();
+builder.Services.AddScoped<ILearningRecommendationService>(s => s.GetRequiredService<CurriculumService>());
+builder.Services.AddScoped<AssessmentService>();
+builder.Services.AddScoped<PlannerService>();
+builder.Services.AddScoped<WorkspaceService>();
+builder.Services.AddScoped<TemplateService>();
+builder.Services.AddScoped<Documents>();
+builder.Services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();
+builder.Services.AddHostedService<DocumentWorker>();
+builder.Services.AddScoped<Productivity>();
+builder.Services.AddScoped<Notifications>();
+builder.Services.AddScoped<Classrooms>();
+builder.Services.AddScoped<DevelopmentSeed>();
+builder.Services.AddExceptionHandler<ApiErrors>();
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+builder.Services.AddValidation();
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Components ??= new();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT", Description = "Use the accessToken returned by login or registration."
+        };
+        return Task.CompletedTask;
+    });
+    options.AddOperationTransformer((operation, context, _) =>
+    {
+        var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (metadata.OfType<IAuthorizeData>().Any() && !metadata.OfType<IAllowAnonymous>().Any())
+            operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = [] }];
+        return Task.CompletedTask;
+    });
+});
+builder.Services.AddHealthChecks();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, ct) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+            context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retry.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await Results.Problem(statusCode: 429, title: "Too many requests").ExecuteAsync(context.HttpContext);
+    };
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
+        RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new() { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("uploads", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
+        _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+var app = builder.Build();
+if (args.Contains("--seed-development"))
+{
+    var database = new Npgsql.NpgsqlConnectionStringBuilder(connection);
+    var email = builder.Configuration["Operations:SeedEmail"];
+    if (!app.Environment.IsDevelopment() || database.Host is not ("localhost" or "127.0.0.1" or "::1") ||
+        !(database.Database?.EndsWith("_dev", StringComparison.Ordinal) ?? false) ||
+        !(email?.EndsWith("@example.test", StringComparison.OrdinalIgnoreCase) ?? false))
+        throw new InvalidOperationException("Development seeding requires a loopback _dev database and an explicit fictional @example.test account.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+    var student = await users.FindByEmailAsync(email!) ?? throw new InvalidOperationException("Register the fictional account before seeding.");
+    await scope.ServiceProvider.GetRequiredService<DevelopmentSeed>().Apply(student, CancellationToken.None);
+    return;
+}
+if (args.Contains("--grant-teacher"))
+{
+    var email = builder.Configuration["Operations:TeacherEmail"];
+    if (string.IsNullOrWhiteSpace(email)) throw new InvalidOperationException("Set Operations__TeacherEmail for the operator-only role grant.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+    var target = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException("No account found for the configured role grant.");
+    if (!await users.IsInRoleAsync(target, "Teacher"))
+    {
+        var result = await users.AddToRoleAsync(target, "Teacher");
+        if (!result.Succeeded) throw new InvalidOperationException("Role grant did not succeed.");
+        await users.UpdateSecurityStampAsync(target);
+        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+        db.Audit.Add(new() { OwnerId = target.Id, Action = "operator.teacherGranted" });
+        await db.SaveChangesAsync();
+    }
+    return;
+}
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+    if (!builder.Configuration.GetValue<bool>("Hosting:TlsTerminatedAtProxy")) app.UseHttpsRedirection();
+}
+app.UseExceptionHandler();
+app.UseStatusCodePages(async code => await Results.Problem(statusCode: code.HttpContext.Response.StatusCode).ExecuteAsync(code.HttpContext));
+app.Use(async (http, next) =>
+{
+    http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
+    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    http.Response.Headers["Referrer-Policy"] = "no-referrer";
+    if (http.Request.Path.StartsWithSegments("/api")) http.Response.Headers.CacheControl = "no-store";
+    if (!http.Request.HasFormContentType && http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } max)
+        max.MaxRequestBodySize = 256 * 1024;
+    await next();
+});
+app.UseCors();
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
+app.MapHealthChecks("/health/live");
+app.MapGet("/health/ready", async (LearningDb db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
+        ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference("/swagger", options => options.WithTitle("NeuroLearn API"));
+}
+app.MapAuth();
+var workspace = app.MapGroup("/api/v1").RequireAuthorization();
+workspace.MapCore();
+workspace.MapExtras();
+workspace.MapClassrooms();
+app.Run();
+
+public partial class Program;
