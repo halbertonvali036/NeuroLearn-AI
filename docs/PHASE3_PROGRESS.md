@@ -1,7 +1,7 @@
 # Phase 3 Progress Checkpoint
 
 **Paused:** 2026-12-11, at the user's request, to resume later the same day (possibly from a different machine).
-**Repo state at pause:** branch `main`, commit history starts at `e17cbcb2c14f0a1bbc8c76dfefbf72f5dcb1c6b6` (pre-Phase-3 baseline). This checkpoint's changes are committed on top of that — see the commit hash noted at the bottom of this file once pushed.
+**Repo state at pause:** branch `main`, pre-Phase-3 baseline was `e17cbcb2c14f0a1bbc8c76dfefbf72f5dcb1c6b6`. This checkpoint is committed as **`6afe89d`** on `main` and pushed to `origin/main` (`git log -1` to confirm `git pull` landed it before resuming).
 
 This file is the single source of truth for resuming. Read this before re-reading the original 30-section spec — it tells you exactly what's real, what's left, and in what order.
 
