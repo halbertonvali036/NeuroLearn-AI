@@ -22,6 +22,13 @@ export type Analytics = {
   studyByDay: { date: string; minutes: number }[]; focusMinutes: number;
 }
 export type ServerDocument = { id: string; subjectId: string; name: string; size: number; contentType: string; status: 'uploaded' | 'pending' | 'processing' | 'completed' | 'failed'; errorCode?: string }
+export type DocumentIntelligence = {
+  status: 'NotStarted' | 'Pending' | 'Processing' | 'Completed' | 'Failed' | 'Unavailable'
+  summary: string | null; keywords: string[]; concepts: { name: string; summary: string }[]
+  prerequisiteSuggestions: string[]; errorCode: string | null; chunksEmbedded: number; chunksTotal: number
+}
+export type ConceptConfirmItem = { name: string; summary: string; topicName: string; prerequisiteNames: string[] }
+export type ConceptConfirmResult = { name: string; status: string; conceptId: string | null }
 export type ServerCard = { id: string; front: string; back: string; nextReview: string; interval: number }
 type ServerDeck = { id: string; name: string; cards: ServerCard[] }
 export type FocusStatus = 'running' | 'paused' | 'completed' | 'cancelled'
@@ -165,6 +172,10 @@ export const http = {
   documentContent: (id: string) => authorized<Blob>(`/documents/${id}/content`, 'GET', undefined, true),
   retryDocument: (id: string) => authorized<ServerDocument>(`/documents/${id}/retry`, 'POST'),
   deleteDocument: (id: string) => authorized<void>(`/documents/${id}`, 'DELETE'),
+  documentIntelligence: (id: string) => authorized<DocumentIntelligence>(`/documents/${id}/intelligence`),
+  retryDocumentIntelligence: (id: string) => authorized<DocumentIntelligence>(`/documents/${id}/intelligence/retry`, 'POST'),
+  confirmDocumentConcepts: (id: string, items: ConceptConfirmItem[]) =>
+    authorized<ConceptConfirmResult[]>(`/documents/${id}/concepts/confirm`, 'POST', { items }),
   saveDeck: (name: string, deck?: string) => authorized<ServerDeck>(deck ? `/decks/${deck}` : '/decks', deck ? 'PUT' : 'POST', { name }),
   deleteDeck: (id: string) => authorized<void>(`/decks/${id}`, 'DELETE'),
   saveCard: (deck: string, front: string, back: string, card?: string) =>
