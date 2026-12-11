@@ -7,7 +7,7 @@ import { notifyApiError, useApp, useWorkspace } from '../../app/store'
 import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
 import { day, displayDay, newId, now, scheduleStudy, weakConcepts } from '../../domain/learning'
 import type { Task } from '../../domain/models'
-import { backendMode, http } from '../../services/http'
+import { backendMode, http, type GeneratedPlan } from '../../services/http'
 
 export default function PlannerPage() {
   const { t } = useTranslation()
@@ -22,6 +22,9 @@ export default function PlannerPage() {
   const [editing, setEditing] = useState<Task | 'new'>()
   const [busy, setBusy] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
+  const [lastPlan, setLastPlan] = useState<GeneratedPlan>()
+  const [explanation, setExplanation] = useState<string>()
+  const [explaining, setExplaining] = useState(false)
   const dates = Array.from({ length: week ? 7 : 1 }, (_, index) => day(new Date(`${selectedDate}T12:00:00`), index))
   const serverTasks = useQuery({ queryKey: ['tasks', selectedDate, dates.at(-1)], enabled: backendMode,
     queryFn: () => http.tasks(selectedDate, dates.at(-1)!) })
@@ -40,6 +43,8 @@ export default function PlannerPage() {
       void mutate(async () => {
         const result = await http.generatePlan(selectedDate, dates.length, available, regenerate)
         setWarnings(result.warnings)
+        setLastPlan(result)
+        setExplanation(undefined)
         notify(result.tasks.length ? `Scheduled ${result.tasks.filter((task) => task.kind === 'study').length} practice blocks.` : 'No new study blocks were scheduled.')
       })
       return
@@ -49,6 +54,13 @@ export default function PlannerPage() {
     if (!additions.length) { notify('No new blocks fit, or your weak concepts are already scheduled.'); return }
     update((current) => ({ ...current, tasks: [...current.tasks, ...additions] }))
     notify(`Scheduled ${additions.filter((task) => task.kind === 'study').length} practice blocks.`)
+  }
+  async function explainPlan() {
+    if (!lastPlan || explaining) return
+    setExplaining(true)
+    try { setExplanation((await http.explainPlan(lastPlan)).explanation) }
+    catch (error) { notifyApiError(error) }
+    finally { setExplaining(false) }
   }
   function toggle(task: Task) {
     if (backendMode) { void mutate(async () => { await http.completeTask(task.id, !task.done) }); return }
@@ -110,6 +122,10 @@ export default function PlannerPage() {
           <Button variant="primary" disabled={busy || available < 15 || available > 120} onClick={() => autoPlan()}><Sparkles size={16} /> {t('Generate study blocks')}</Button>
           {backendMode && <Button disabled={busy || available < 15 || available > 120} onClick={() => autoPlan(true)}>Regenerate unlocked blocks</Button>}</div>
           {warnings.length > 0 && <ul className="muted list-disc pl-5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+          {backendMode && lastPlan && <div className="stack compact">
+            <Button size="small" disabled={explaining} onClick={() => void explainPlan()}><Sparkles size={15} /> {explaining ? t('Explaining…') : t('Explain this plan')}</Button>
+            {explanation && <p className="muted">{explanation}</p>}
+          </div>}
         </Panel>
         <Panel title={t('Recommended practice')} subtitle="Based on your latest concept mastery.">
           {weak.length ? <div className="rows">{weak.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{concept.mastery}% mastery</p></div><Button size="small" asChild><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>Practice {concept.name}</Link></Button></div>)}</div> : <Empty title="No weak concepts" description="Run a diagnostic to uncover new practice opportunities." />}

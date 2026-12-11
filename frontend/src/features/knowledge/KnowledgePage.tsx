@@ -1,11 +1,11 @@
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, GitBranch, List, MessageSquare, Network } from 'lucide-react'
+import { ArrowRight, GitBranch, List, MessageSquare, Network, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useWorkspace } from '../../app/store'
+import { notifyApiError, useWorkspace } from '../../app/store'
 import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
 import { learningPath, prerequisiteOrder } from '../../domain/conceptGraph'
 import { masteryState } from '../../domain/learning'
@@ -31,7 +31,16 @@ export default function KnowledgePage() {
   const [params, setParams] = useSearchParams()
   const subjectId = subjects.find((subject) => subject.id === params.get('subject'))?.id ?? subjects[0]?.id ?? ''
   const [list, setList] = useState(false)
+  const [explanation, setExplanation] = useState<string>()
+  const [explaining, setExplaining] = useState(false)
   const map = useQuery({ queryKey: ['knowledge-map', subjectId, assessments[0]?.id, concepts], enabled: backendMode && !!subjectId, queryFn: () => http.knowledgeMap(subjectId) })
+  async function explain() {
+    if (!subjectId || explaining) return
+    setExplaining(true)
+    try { setExplanation((await http.explainRecommendations(subjectId)).explanation) }
+    catch (error) { notifyApiError(error) }
+    finally { setExplaining(false) }
+  }
   const subjectConcepts = useMemo(() => backendMode ? map.data?.nodes.map(toConcept) ?? [] : concepts.filter((concept) => concept.subjectId === subjectId), [concepts, subjectId, map.data])
   const selected = subjectConcepts.find((concept) => concept.id === params.get('concept')) ?? subjectConcepts[0]
   const select = useMemo(() => (id: string) => setParams({ subject: subjectId, concept: id }, { replace: true }), [setParams, subjectId])
@@ -51,7 +60,7 @@ export default function KnowledgePage() {
   const recommendations = backendMode ? (map.data?.recommendations ?? []).flatMap(({ conceptId }) => subjectConcepts.find((concept) => concept.id === conceptId) ?? []) : learningPath(subjectConcepts)
   return <>
     <PageHeading eyebrow="YOUR LEARNING MODEL" title={t('Knowledge Map')} description={t('See how concepts connect, where you’re strong and what to practice next.')} />
-    <div className="feature-toolbar"><label className="inline-label">{t('Subject')} <select value={subjectId} onChange={(event) => setParams({ subject: event.target.value })}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
+    <div className="feature-toolbar"><label className="inline-label">{t('Subject')} <select value={subjectId} onChange={(event) => { setParams({ subject: event.target.value }); setExplanation(undefined) }}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
       <div className="actions"><Button aria-pressed={!list} variant={!list ? 'primary' : 'secondary'} onClick={() => setList(false)}><Network size={16} /> {t('Graph')}</Button><Button aria-pressed={list} variant={list ? 'primary' : 'secondary'} onClick={() => setList(true)}><List size={17} /> {t('List view')}</Button></div>
     </div>
     <div className="split-layout graph-layout">
@@ -70,7 +79,10 @@ export default function KnowledgePage() {
         <div className="stack compact"><Button variant="primary" asChild><Link to={`/app/tutor?subject=${subjectId}&concept=${selected.id}`}><MessageSquare size={16} /> {t('Ask AI Tutor')}</Link></Button>
           <Button asChild><Link to={`/app/exams?subject=${subjectId}&concept=${selected.id}&mode=practice`}>{t('Start focused practice')} <ArrowRight size={16} /></Link></Button></div>
       </Panel>
-      <Panel title={t('Recommended learning path')}>{recommendations.length ? <ol className="path-list">{recommendations.map((concept) => <li key={concept.id}><button type="button" onClick={() => select(concept.id)}>{concept.name}</button><small>{concept.evidenceCount === 0 ? 'Diagnose' : `${concept.mastery}%`}</small></li>)}</ol> : <p className="muted">{backendMode ? 'No immediate practice recommendations.' : 'All mapped concepts are mastered.'}</p>}</Panel></div>}
+      <Panel title={t('Recommended learning path')}>{recommendations.length ? <ol className="path-list">{recommendations.map((concept) => <li key={concept.id}><button type="button" onClick={() => select(concept.id)}>{concept.name}</button><small>{concept.evidenceCount === 0 ? 'Diagnose' : `${concept.mastery}%`}</small></li>)}</ol> : <p className="muted">{backendMode ? 'No immediate practice recommendations.' : 'All mapped concepts are mastered.'}</p>}
+        {backendMode && <div className="stack compact"><Button size="small" disabled={explaining} onClick={() => void explain()}><Sparkles size={15} /> {explaining ? t('Explaining…') : t('Explain my recommendations')}</Button>
+          {explanation && <p className="muted">{explanation}</p>}</div>}
+      </Panel></div>}
     </div>
   </>
 }

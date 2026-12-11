@@ -12,7 +12,7 @@ type RealConcept = Omit<Concept, 'mastery'> & { mastery: number | null }
 type RealWorkspace = Omit<Workspace, 'concepts' | 'documents' | 'decks'> & { concepts: RealConcept[]; documents: ServerDocument[]; decks: ServerDeck[] }
 type SessionStart = { sessionId: string; question: PublicQuestionDto; total: number }
 type QuestionInput = { conceptId: string; difficulty: string; prompt: string; options: string[]; correctOption: number; explanation: string }
-type GeneratedPlan = { tasks: Task[]; warnings: string[]; timeZone: string }
+export type GeneratedPlan = { tasks: Task[]; warnings: string[]; timeZone: string }
 export type Dashboard = {
   subjectCount: number; today: string; mastery: number | null; concepts: number; assessedConcepts: number;
   masteredConcepts: number; weeklyStudyMinutes: number; dailyTasks: Task[]; upcomingAssessments: Task[];
@@ -160,6 +160,7 @@ export const http = {
   answer: (session: string, questionId: string, optionIndex: number, submissionId: string) =>
     authorized<SubmitAnswerResult>(`/assessments/sessions/${session}/answers`, 'POST', { questionId, optionIndex, submissionId }),
   knowledgeMap: (subject: string) => authorized<{ nodes: RealConcept[]; recommendations: { conceptId: string }[] }>(`/subjects/${subject}/knowledge-map`),
+  explainRecommendations: (subject: string) => authorized<{ explanation: string }>(`/subjects/${subject}/learning-path/explain`),
   dashboard: () => authorized<Dashboard>('/dashboard'),
   analytics: () => authorized<Analytics>('/analytics?days=14'),
   tasks: (start: string, end: string) => authorized<Task[]>(`/tasks?${new URLSearchParams({ start, end })}`),
@@ -170,6 +171,7 @@ export const http = {
   completeTask: (id: string, done: boolean) => authorized<Task>(`/tasks/${id}/completion`, 'PUT', { done }),
   generatePlan: (startDate: string, days: number, availableMinutesPerDay: number, regenerate = false) =>
     authorized<GeneratedPlan>('/plans', 'POST', { startDate, days, availableMinutesPerDay, regenerate }),
+  explainPlan: (plan: GeneratedPlan) => authorized<{ explanation: string }>('/plans/explain', 'POST', plan),
   documents: () => authorized<ServerList<ServerDocument>>('/documents?limit=40'),
   upload: (data: FormData) => authorized<ServerDocument>('/documents', 'POST', data),
   sections: (id: string, offset: number) => authorized<ServerList<{ number: number; text: string }>>(`/documents/${id}/sections?limit=6&offset=${offset}`),
