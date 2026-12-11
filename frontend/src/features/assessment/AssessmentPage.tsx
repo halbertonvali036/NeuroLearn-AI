@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Map, XCircle } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Map, Sparkles, XCircle } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp, useWorkspace } from '../../app/store'
-import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
+import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
 import { completeAssessment, newId, nextQuestion, now, score } from '../../domain/learning'
 import type { Answer, Assessment, AssessmentMode, Difficulty, Question } from '../../domain/models'
 import { assessmentGateway } from '../../services/mock'
@@ -28,6 +28,9 @@ export default function AssessmentPage() {
   const [attempt, setAttempt] = useState<Attempt>()
   const [choice, setChoice] = useState<number>()
   const [busy, setBusy] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [generateCount, setGenerateCount] = useState(5)
+  const [generateDocumentId, setGenerateDocumentId] = useState('')
   const submission = useRef<{ id: string; choice: number }>()
   const bank = useQuery({
     queryKey: ['questions', subjectId, conceptId],
@@ -55,6 +58,18 @@ export default function AssessmentPage() {
     if (!first) return
     setChoice(undefined)
     setAttempt({ id: newId(), items: [first], answers: [], choices: [], index: 0, limit: Math.min(available.length, conceptId ? 3 : 5), finished: false })
+  }
+
+  async function generateQuestions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!subjectId || !conceptId || busy) return
+    setBusy(true)
+    try {
+      const result = await http.generateQuestions(subjectId, { conceptId, difficulty, documentId: generateDocumentId || undefined, count: generateCount })
+      setGenerating(false)
+      notify(`${result.generated} question${result.generated === 1 ? '' : 's'} generated` + (result.skipped ? `, ${result.skipped} skipped as invalid or duplicate.` : '.'))
+    } catch (error) { notifyApiError(error) }
+    finally { setBusy(false) }
   }
 
   const question = attempt?.items[attempt.index]
@@ -159,9 +174,20 @@ export default function AssessmentPage() {
           {bank.isError && <ErrorState message="Couldn’t load demo questions." retry={() => void bank.refetch()} />}
           {!backendMode && !bank.isFetching && !bank.isError && !available.length && <Empty title="No demo questions for this selection" description="Choose another concept or subject with seeded questions." />}
           <Button variant="primary" disabled={busy || !subjectId || (!backendMode && (!available.length || bank.isFetching))} onClick={() => void start()}><ClipboardList size={17} /> {t(mode === 'diagnostic' ? 'Begin diagnostic' : 'Begin practice')} <ArrowRight size={17} /></Button>
+          {backendMode && mode === 'practice' && conceptId && <Button disabled={busy} onClick={() => setGenerating(true)}><Sparkles size={16} /> {t('Generate questions with AI')}</Button>}
         </div>
       </Panel>
       <Panel title="How it adapts"><div className="callout"><CircleHelp size={22} /><p>{backendMode ? 'Two consecutive correct or incorrect answers nudge the target difficulty up or down. Questions prioritize prerequisites and concept coverage.' : 'A correct answer raises the target difficulty; an incorrect one lowers it. The bank prioritizes untested concepts and falls back to the closest available difficulty.'}</p></div><p className="muted">You’ll get an explanation after each question. Finishing the assessment updates your map, planner recommendations and learning history.</p></Panel>
     </div>}
+    <Modal open={generating} onOpenChange={setGenerating} title="Generate questions with AI" description="New questions are added to this concept's question bank immediately - malformed or duplicate questions are skipped automatically.">
+      <form className="form-stack" onSubmit={generateQuestions}>
+        <label>{t('How many questions?')}<input type="number" min={1} max={20} value={generateCount} onChange={(event) => setGenerateCount(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} /></label>
+        <label>{t('Ground in a document (optional)')}<select value={generateDocumentId} onChange={(event) => setGenerateDocumentId(event.target.value)}>
+          <option value="">No document</option>
+          {workspace.documents.filter((doc) => doc.subjectId === subjectId && doc.status === 'ready').map((doc) => <option key={doc.id} value={doc.id}>{doc.name}</option>)}
+        </select></label>
+        <Button type="submit" variant="primary" disabled={busy}>Generate</Button>
+      </form>
+    </Modal>
   </>
 }

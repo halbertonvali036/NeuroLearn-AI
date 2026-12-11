@@ -29,8 +29,10 @@ export type DocumentIntelligence = {
 }
 export type ConceptConfirmItem = { name: string; summary: string; topicName: string; prerequisiteNames: string[] }
 export type ConceptConfirmResult = { name: string; status: string; conceptId: string | null }
-export type ServerCard = { id: string; front: string; back: string; nextReview: string; interval: number }
+export type ServerCard = { id: string; front: string; back: string; nextReview: string; interval: number; conceptId?: string | null; sourceReference?: string | null }
 type ServerDeck = { id: string; name: string; cards: ServerCard[] }
+export type GeneratedCard = { front: string; back: string; conceptId: string | null; sourceReference: string | null }
+export type QuestionGenerationResult = { created: PublicQuestionDto[]; generated: number; skipped: number }
 export type FocusStatus = 'running' | 'paused' | 'completed' | 'cancelled'
 export type ServerFocus = {
   id: string; plannedMinutes: number; activeSeconds: number; status: FocusStatus; runningSince?: string;
@@ -152,6 +154,8 @@ export const http = {
   deleteConcept: (subject: string, id: string) => authorized<void>(`/subjects/${subject}/concepts/${id}`, 'DELETE'),
   copyTemplate: (key: string) => authorized<Subject>(`/subject-templates/${key}/copy`, 'POST'),
   question: (subject: string, input: QuestionInput) => authorized<PublicQuestionDto>(`/subjects/${subject}/questions`, 'POST', input),
+  generateQuestions: (subject: string, input: { conceptId: string; difficulty: string; documentId?: string; count: number }) =>
+    authorized<QuestionGenerationResult>(`/subjects/${subject}/questions/generate`, 'POST', input),
   start: (input: StartAssessmentDto) => authorized<SessionStart>('/assessments/sessions', 'POST', input),
   answer: (session: string, questionId: string, optionIndex: number, submissionId: string) =>
     authorized<SubmitAnswerResult>(`/assessments/sessions/${session}/answers`, 'POST', { questionId, optionIndex, submissionId }),
@@ -181,6 +185,10 @@ export const http = {
   saveCard: (deck: string, front: string, back: string, card?: string) =>
     authorized<ServerCard>(`/decks/${deck}/cards${card ? `/${card}` : ''}`, card ? 'PUT' : 'POST', { front, back }),
   deleteCard: (deck: string, card: string) => authorized<void>(`/decks/${deck}/cards/${card}`, 'DELETE'),
+  generateFlashcards: (deck: string, input: { conceptId?: string; documentId?: string; count: number }) =>
+    authorized<GeneratedCard[]>(`/decks/${deck}/cards/generate`, 'POST', input),
+  confirmFlashcards: (deck: string, items: GeneratedCard[]) =>
+    authorized<ServerCard[]>(`/decks/${deck}/cards/confirm`, 'POST', { items }),
   due: (deck: string) => authorized<ServerCard[]>(`/decks/${deck}/due`),
   rateCard: (deck: string, card: string, rating: Rating, submissionId: string) =>
     authorized<ServerCard>(`/decks/${deck}/cards/${card}/reviews`, 'POST', { rating: rating.toLowerCase(), submissionId }),
