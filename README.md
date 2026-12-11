@@ -10,7 +10,9 @@ An adaptive learning workspace: take a diagnostic, see the evidence behind conce
 | [`backend/`](backend/) | .NET 10 solution, REST API, domain rules, Identity, EF Core, PostgreSQL migrations and xUnit |
 | [`docs/SETUP.md`](docs/SETUP.md) | Local database, migrations, API configuration, tests and deployment preparation |
 | [`PHASE2.md`](PHASE2.md) | API coverage, adaptive formula, verification and deferred work |
+| [`PHASE3.md`](PHASE3.md) | Real AI Tutor, RAG, generation, knowledge-gap/plan explanations — architecture and verification |
 | [`docs/PHASE1.md`](docs/PHASE1.md) | Historical frontend implementation report |
+| [`CLAUDE.md`](CLAUDE.md) | Engineering conventions, security boundaries and verification rules for working in this repo |
 
 ## Quick start
 
@@ -33,4 +35,6 @@ Open the Vite address. Demo mode uses fictional browser-local records. Start at 
 
 Development API reference: `http://127.0.0.1:5080/swagger`. Health endpoints: `/health/live` and `/health/ready`.
 
-Real mode requires a private account and does not fall back to demo data. PDF/TXT text extraction uses PdfPig and UTF-8 decoding. AI inference, OCR, and embedding generation are not connected.
+Real mode requires a private account and does not fall back to demo data. PDF/TXT text extraction uses PdfPig and UTF-8 decoding.
+
+**AI features** (real AI Tutor, document analysis, RAG retrieval, quiz/flashcard generation, knowledge-gap and study-plan explanations) are fully implemented and wired end-to-end, but require a `GEMINI_API_KEY` to produce live responses — see [`docs/AI_PROVIDER_SETUP.md`](docs/AI_PROVIDER_SETUP.md) for exact setup steps. Without a key, every AI entry point returns an explicit "not configured" state rather than a fabricated response. OCR is not connected (scanned PDFs fail extraction with an explicit error rather than silently producing empty text). See [`PHASE3.md`](PHASE3.md) for the full architecture and verification status.
