@@ -20,6 +20,7 @@ const SubjectsPage = lazy(() => import('./features/subjects/SubjectsPage'))
 const DocumentsPage = lazy(() => import('./features/documents/DocumentsPage'))
 const RealDocumentsPage = lazy(() => import('./features/documents/RealDocumentsPage'))
 const TutorPage = lazy(() => import('./features/tutor/TutorPage'))
+const RealTutorPage = lazy(() => import('./features/tutor/RealTutorPage'))
 const AssessmentPage = lazy(() => import('./features/assessment/AssessmentPage'))
 const KnowledgePage = lazy(() => import('./features/knowledge/KnowledgePage'))
 const PlannerPage = lazy(() => import('./features/planner/PlannerPage'))
@@ -87,7 +88,7 @@ function App() {
           <Route index element={<OverviewPage />} />
           <Route path="subjects" element={<SubjectsPage />} />
           <Route path="documents" element={backendMode ? <RealDocumentsPage /> : <DocumentsPage />} />
-          <Route path="tutor" element={backendMode ? <ApiUnavailable title="AI Tutor" detail="No inference provider is configured for real workspaces." /> : <TutorPage />} />
+          <Route path="tutor" element={backendMode ? <RealTutorPage /> : <TutorPage />} />
           <Route path="exams" element={<AssessmentPage />} />
           <Route path="map" element={<KnowledgePage />} />
           <Route path="planner" element={<PlannerPage key={location.search} />} />

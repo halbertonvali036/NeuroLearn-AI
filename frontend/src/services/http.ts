@@ -1,5 +1,8 @@
 import type { ApiProblem, PublicQuestionDto, StartAssessmentDto, SubmitAnswerResult } from './contracts'
 import type { Concept, DemoProfile, Flashcard, Preferences, Rating, Subject, Task, Workspace } from '../domain/models'
+import { parseSseFrames } from './sseFrames'
+
+export { parseSseFrames }
 
 export const backendMode = import.meta.env.VITE_API_MODE === 'real'
 const base = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '')
@@ -28,6 +31,12 @@ export type ServerFocus = {
 }
 export type NotificationMessage = { id: string; kind: string; title: string; readAt?: string; at: string }
 type ServerList<T> = { items: T[]; total: number; offset: number; limit: number }
+export type TutorConversationDto = { id: string; title: string; createdAt: string }
+export type TutorMessageDto = { id: string; text: string; role: 'user' | 'assistant'; helpful?: boolean; createdAt: string }
+export type TutorCitationDto = { documentId: string; chunkId: string; quote: string }
+export type TutorTurnResultDto = { messageId: string; reply: string; citations: TutorCitationDto[]; followUps: string[] }
+export type TutorTurnInput = { message: string; conversationId: string; conceptId?: string; documentId?: string }
+export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number }
 
 let token: Token | undefined
 let refreshing: Promise<Token> | undefined
@@ -169,4 +178,57 @@ export const http = {
   setFocus: (id: string, status: FocusStatus) => authorized<ServerFocus>(`/focus-sessions/${id}/state`, 'PUT', { status }),
   notifications: () => authorized<ServerList<NotificationMessage> & { unread: number }>('/notifications'),
   markRead: (id?: string) => authorized<void>(`/notifications/${id ? `${id}/read` : 'read-all'}`, 'PUT'),
+  tutorConversations: () => authorized<TutorConversationDto[]>('/tutor/conversations'),
+  createTutorConversation: (title: string) => authorized<{ id: string; title: string }>('/tutor/conversations', 'POST', { title }),
+  renameTutorConversation: (id: string, title: string) => authorized<{ id: string; title: string }>(`/tutor/conversations/${id}`, 'PATCH', { title }),
+  deleteTutorConversation: (id: string) => authorized<void>(`/tutor/conversations/${id}`, 'DELETE'),
+  tutorMessages: (id: string, offset: number) =>
+    authorized<ServerList<TutorMessageDto>>(`/tutor/conversations/${id}/messages?${new URLSearchParams({ offset: String(offset), limit: '50' })}`),
+  tutorTurn: (input: TutorTurnInput) => authorized<TutorTurnResultDto>('/tutor/turns', 'POST', input),
+}
+
+function isErrorFrame(value: unknown): value is { error: true; title: string; detail?: string } {
+  return !!value && typeof value === 'object' && (value as { error?: unknown }).error === true
+}
+
+/**
+ * Streams an AI tutor turn via SSE. Kept outside `authorized()`/`request()` since those assume a single JSON body;
+ * this re-applies the same near-expiry refresh check those helpers use before opening the stream (a long chat
+ * session can start right as the access token is about to expire), then reads the response itself.
+ */
+export async function* streamTutorTurn(input: TutorTurnInput, signal?: AbortSignal): AsyncGenerator<TutorStreamFrame> {
+  if (!base) throw new HttpProblem(0, 'Set VITE_API_BASE_URL when running in real API mode.')
+  if (!token || Date.parse(token.expiresAt) - Date.now() < 15_000) await refresh()
+  const headers = new Headers({ Accept: 'text/event-stream', 'Content-Type': 'application/json' })
+  if (token) headers.set('Authorization', `Bearer ${token.accessToken}`)
+  let response: Response
+  try {
+    response = await fetch(`${base}/api/v1/tutor/turns/stream`, { method: 'POST', headers, body: JSON.stringify(input), signal })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new HttpProblem(0, 'The NeuroLearn API could not be reached.')
+  }
+  if (!response.ok) {
+    const error: ApiProblem | null = await response.json().catch(() => null)
+    throw new HttpProblem(response.status, error?.detail || error?.title || `Request failed (${response.status}).`, error?.traceId)
+  }
+  if (!response.body) throw new HttpProblem(0, 'Streaming is not supported by this response.')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return
+      buffer += decoder.decode(value, { stream: true })
+      const { frames, rest } = parseSseFrames(buffer)
+      buffer = rest
+      for (const frame of frames) {
+        if (isErrorFrame(frame)) throw new HttpProblem(0, frame.detail || frame.title)
+        const chunk = frame as TutorStreamFrame
+        yield chunk
+        if (chunk.isFinal) return
+      }
+    }
+  } finally { reader.cancel().catch(() => undefined) }
 }
