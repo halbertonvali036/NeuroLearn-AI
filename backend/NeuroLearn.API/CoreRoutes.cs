@@ -115,7 +115,7 @@ public static class CoreRoutes
                 catch (RequestProblem) { skipped++; }
             }
             return new QuizGenerationResultDto(created.ToArray(), generated.Count, skipped);
-        });
+        }).RequireRateLimiting("ai");
         root.MapGet("/subject-templates", () => TemplateService.Templates);
         root.MapPost("/subject-templates/{key}/copy", (string key, HttpContext http, TemplateService service, CancellationToken ct) =>
             service.Copy(http.User.Owner(), key, ct));

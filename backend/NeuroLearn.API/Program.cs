@@ -134,6 +134,13 @@ builder.Services.AddRateLimiter(options =>
         _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("uploads", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // AI generation calls (quiz/flashcard generation, concept confirmation) are far more expensive than an
+    // ordinary CRUD request — this is HTTP-level burst protection, independent of AiOrchestrator's per-user
+    // daily cost cap (that's a cost ceiling; this is a short-window abuse/accident guard). 15/min is generous
+    // enough for a real study session (a student is not going to click "generate" more than a handful of times
+    // a minute) while still bounding how fast one account can hammer the AI provider.
+    options.AddPolicy("ai", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
+        _ => new() { PermitLimit = 15, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 var app = builder.Build();

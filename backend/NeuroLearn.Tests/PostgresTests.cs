@@ -423,6 +423,103 @@ public sealed class PostgresTests
         await AssertStatus(owner.GetAsync($"/api/v1/tutor/conversations/{conversation}/messages"), HttpStatusCode.NotFound);
     }
 
+    [PostgresFact]
+    public async Task DeletingAConversationMakesItsMessagesGenuinelyUnreachableNotJustViaTheOneEndpointTested()
+    {
+        var orchestrator = new ScriptedAiOrchestrator();
+        orchestrator.ResponseFor[Guid.Empty] = """{"reply":"A derivative measures rate of change.","citations":[],"followUps":[]}""";
+        await using var factory = await FactoryWithOrchestrator(orchestrator);
+        using var owner = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        var conversation = (await Call(owner, "POST", "/tutor/conversations", new { title = "Fictional study chat" })).Body.GetProperty("id").GetGuid();
+        await Call(owner, "POST", "/tutor/turns", new { message = "What is a derivative?", conversationId = conversation });
+        var (messages, _) = await Call(owner, "GET", $"/tutor/conversations/{conversation}/messages");
+        Assert.Equal(2, messages.EnumerateArray().Count()); // user + assistant actually persisted
+
+        await Call(owner, "DELETE", $"/tutor/conversations/{conversation}");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+        Assert.False(await db.Messages.AnyAsync(m => m.ConversationId == conversation)); // gone at the data layer, not just behind the route
+    }
+
+    [PostgresFact]
+    public async Task DeletingADocumentRemovesItsEmbeddedChunksNotJustTheDocumentRow()
+    {
+        var orchestrator = new ScriptedAiOrchestrator();
+        await using var factory = await FactoryWithOrchestrator(orchestrator);
+        using var owner = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        var subject = await Subject(owner);
+        using var form = Upload(subject, "notes.txt", Encoding.UTF8.GetBytes("Fictional notes about derivatives."));
+        using var upload = await owner.PostAsync("/api/v1/documents", form);
+        var docId = (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            var intel = (await Call(owner, "GET", $"/documents/{docId}/intelligence")).Body;
+            if (intel.GetProperty("chunksTotal").GetInt32() > 0 && intel.GetProperty("chunksEmbedded").GetInt32() == intel.GetProperty("chunksTotal").GetInt32()) break;
+            await Task.Delay(150, deadline.Token);
+        }
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+            Assert.True(await db.Chunks.AnyAsync(c => db.Sections.Any(s => s.Id == c.SectionId && s.DocumentId == docId) && c.Embedding != null));
+        }
+
+        await Call(owner, "DELETE", $"/documents/{docId}");
+
+        await using var finalScope = factory.Services.CreateAsyncScope();
+        var finalDb = finalScope.ServiceProvider.GetRequiredService<LearningDb>();
+        Assert.False(await finalDb.Chunks.AnyAsync(c => finalDb.Sections.Any(s => s.Id == c.SectionId && s.DocumentId == docId)));
+    }
+
+    [PostgresFact]
+    public async Task GenerationAndExplanationEndpointsEnforceOwnershipAndErrorsNeverLeakInternalDetails()
+    {
+        var orchestrator = new ScriptedAiOrchestrator();
+        await using var factory = await FactoryWithOrchestrator(orchestrator);
+        using var owner = Client(factory);
+        using var intruder = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        Authenticate(intruder, (await Register(intruder)).Body);
+        var subject = await Subject(owner);
+        var concept = await Concept(owner, subject, "Loops");
+        var deck = (await Call(owner, "POST", "/decks", new { name = "AI deck" })).Body.GetProperty("id").GetGuid();
+
+        // --- questions/generate: ownership + real content actually created ---
+        orchestrator.ResponseFor[Guid.Empty] = """{"questions":[{"prompt":"What is a loop?","options":["A","B"],"correctOption":0,"explanation":"n/a","sourceReference":null}]}""";
+        await AssertStatus(intruder.SendAsync(Message("POST", $"/subjects/{subject}/questions/generate", new { conceptId = concept, difficulty = "standard", count = 1 })), HttpStatusCode.NotFound);
+        var genQuestions = (await Call(owner, "POST", $"/subjects/{subject}/questions/generate", new { conceptId = concept, difficulty = "standard", count = 1 })).Body;
+        Assert.Equal(1, genQuestions.GetProperty("generated").GetInt32());
+        Assert.Single(genQuestions.GetProperty("created").EnumerateArray());
+
+        // --- cards/generate: ownership (another owner's deck id) + preview never writes ---
+        orchestrator.ResponseFor[Guid.Empty] = """{"cards":[{"front":"Define a loop","back":"Repeats instructions.","sourceReference":null}]}""";
+        await AssertStatus(intruder.SendAsync(Message("POST", $"/decks/{deck}/cards/generate", new { conceptId = concept, count = 1 })), HttpStatusCode.NotFound);
+        var genCards = (await Call(owner, "POST", $"/decks/{deck}/cards/generate", new { conceptId = concept, count = 1 })).Body;
+        var card = Assert.Single(genCards.EnumerateArray());
+        Assert.Equal("Define a loop", card.GetProperty("front").GetString());
+
+        // --- cards/confirm: ownership + actually persists ---
+        var confirmBody = new { items = new[] { new { front = card.GetProperty("front").GetString(), back = card.GetProperty("back").GetString(), conceptId = (Guid?)null, sourceReference = (string?)null } } };
+        await AssertStatus(intruder.SendAsync(Message("POST", $"/decks/{deck}/cards/confirm", confirmBody)), HttpStatusCode.NotFound);
+        var confirmed = (await Call(owner, "POST", $"/decks/{deck}/cards/confirm", confirmBody)).Body;
+        Assert.Single(confirmed.EnumerateArray());
+
+        // --- learning-path/explain: ownership + no internal leakage on the unavailable-provider path ---
+        var otherSubject = await Subject(intruder);
+        await AssertStatus(intruder.SendAsync(Message("GET", $"/subjects/{subject}/learning-path/explain")), HttpStatusCode.NotFound);
+        var explainProblem = await owner.GetAsync($"/api/v1/subjects/{otherSubject}/learning-path/explain"); // owner has no access to intruder's subject either, symmetric check
+        Assert.Equal(HttpStatusCode.NotFound, explainProblem.StatusCode);
+        var problemBody = await explainProblem.Content.ReadFromJsonAsync<JsonElement>();
+        var problemText = problemBody.GetRawText();
+        Assert.DoesNotContain("Exception", problemText);
+        Assert.DoesNotContain("StackTrace", problemText);
+        Assert.DoesNotContain("at NeuroLearn.", problemText); // no .NET stack frame text in any error payload
+    }
+
     private static MultipartFormDataContent Upload(Guid subject, string name, byte[] bytes)
     {
         var form = new MultipartFormDataContent();

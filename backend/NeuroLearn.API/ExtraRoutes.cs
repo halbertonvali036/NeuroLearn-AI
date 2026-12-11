@@ -43,7 +43,7 @@ public static class ExtraRoutes
         docs.MapPost("/{id:guid}/intelligence/retry", (Guid id, HttpContext http, Documents service, CancellationToken ct) =>
             service.IntelligenceRetry(http.User.Owner(), id, ct)).RequireRateLimiting("uploads");
         docs.MapPost("/{id:guid}/concepts/confirm", (Guid id, ConfirmConceptsInput input, HttpContext http, Documents service, CancellationToken ct) =>
-            service.ConfirmConcepts(http.User.Owner(), id, input, ct));
+            service.ConfirmConcepts(http.User.Owner(), id, input, ct)).RequireRateLimiting("ai");
         root.MapGet("/subjects/{id:guid}/documents", (Guid id, int? offset, int? limit, HttpContext http, Documents service, CancellationToken ct) =>
             service.List(http.User.Owner(), id, CoreRoutes.Offset(offset), CoreRoutes.Limit(limit), ct)).WithTags("Private documents");
 
@@ -66,7 +66,7 @@ public static class ExtraRoutes
             if (!await db.Decks.AnyAsync(d => d.Id == id && d.OwnerId == owner, ct)) throw RequestProblem.Missing();
             var generated = await generator.GenerateAsync(owner, new FlashcardGenerationRequest(input.ConceptId, input.DocumentId, input.Count), ct);
             return generated.Select(c => new GeneratedFlashcardDto(c.Front, c.Back, c.ConceptId, c.SourceReference)).ToArray();
-        });
+        }).RequireRateLimiting("ai");
         decks.MapPost("/{id:guid}/cards/confirm", async (Guid id, FlashcardConfirmInput input, HttpContext http, Productivity service, CancellationToken ct) =>
         {
             var owner = http.User.Owner();
