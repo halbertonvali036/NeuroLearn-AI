@@ -1,8 +1,10 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NeuroLearn.Application;
 using NeuroLearn.Domain;
 using UglyToad.PdfPig;
@@ -105,6 +107,98 @@ public sealed class Documents(LearningDb db, CurriculumService curriculum, IPriv
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         files.Delete(Guid.Parse(doc.StorageKey));
+    }
+
+    public async Task<DocumentIntelligenceDto> Intelligence(Guid owner, Guid id, CancellationToken ct) => await ToIntelligenceDto(await Require(owner, id, ct), ct);
+
+    public async Task<DocumentIntelligenceDto> IntelligenceRetry(Guid owner, Guid id, CancellationToken ct)
+    {
+        await using var transaction = await db.LockOwner(owner, ct);
+        var doc = await Require(owner, id, ct);
+        if (doc.IntelligenceStatus != DocumentIntelligenceStatus.Failed) throw RequestProblem.Conflict("Only a failed analysis can be retried.");
+        var job = await db.IntelligenceJobs.SingleAsync(j => j.DocumentId == id, ct);
+        if (job.Attempts >= 6) throw RequestProblem.Conflict("Retry limit reached.");
+        job.ClaimedUntil = null;
+        job.ClaimId = null;
+        doc.IntelligenceStatus = DocumentIntelligenceStatus.Pending;
+        doc.IntelligenceErrorCode = null;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return await ToIntelligenceDto(doc, ct);
+    }
+
+    /// <summary>
+    /// Materializes student-confirmed concept suggestions into the real curriculum via <c>CurriculumService.SaveConcept</c>
+    /// (which already owns topic-creation, duplicate-name rejection, and prerequisite-cycle validation — this method
+    /// never duplicates that logic). Idempotent: confirming the same suggestion twice reuses the existing concept and
+    /// never creates a duplicate <see cref="DocumentConcept"/> link. Processes items sequentially so a later item can
+    /// reference an earlier item's newly-created concept as a prerequisite by name.
+    /// </summary>
+    public async Task<ConceptConfirmationResult[]> ConfirmConcepts(Guid owner, Guid id, ConfirmConceptsInput input, CancellationToken ct)
+    {
+        var doc = await Require(owner, id, ct);
+        await curriculum.RequireWritable(owner, doc.SubjectId, ct);
+        var catalog = await curriculum.Catalog(owner, doc.SubjectId, ct);
+        var byTopicAndName = catalog.ToDictionary(c => (c.Topic, c.Name), c => c.Id);
+        var byName = new Dictionary<string, Guid>();
+        foreach (var c in catalog) byName[c.Name] = c.Id; // subject-wide name lookup for prerequisite resolution; last-topic-wins on a name collision across topics, which is an acceptable rare edge case here.
+
+        var results = new List<ConceptConfirmationResult>();
+        foreach (var item in input.Items)
+        {
+            var name = CurriculumService.Required(item.Name, 55);
+            var topicName = CurriculumService.Required(item.TopicName, 55);
+            var summary = CurriculumService.Required(item.Summary, 1200);
+            var key = (topicName, name);
+
+            var created = false;
+            if (!byTopicAndName.TryGetValue(key, out var conceptId))
+            {
+                var prereqIds = (item.PrerequisiteNames ?? [])
+                    .Select(n => n.Trim()).Where(n => n.Length > 0 && byName.ContainsKey(n))
+                    .Select(n => byName[n]).Distinct().ToArray();
+                try
+                {
+                    var saved = await curriculum.SaveConcept(owner, doc.SubjectId, null, new ConceptInput(name, topicName, summary, prereqIds), ct);
+                    conceptId = saved.Id;
+                    created = true;
+                }
+                catch (RequestProblem problem) when (problem.Status == 409)
+                {
+                    // Someone else confirmed the same suggestion concurrently (or this is a stale re-submit) —
+                    // re-check instead of failing the whole batch over one already-resolved item.
+                    var refreshed = await curriculum.Catalog(owner, doc.SubjectId, ct);
+                    var match = refreshed.FirstOrDefault(c => c.Topic == topicName && c.Name == name);
+                    if (match is null) { results.Add(new ConceptConfirmationResult(name, "skipped_conflict", null)); continue; }
+                    conceptId = match.Id;
+                }
+                byTopicAndName[key] = conceptId;
+                byName[name] = conceptId;
+            }
+
+            var alreadyLinked = await db.DocumentConcepts.AnyAsync(dc => dc.DocumentId == id && dc.ConceptId == conceptId, ct);
+            if (!alreadyLinked)
+            {
+                db.DocumentConcepts.Add(new DocumentConcept { DocumentId = id, ConceptId = conceptId });
+                await db.SaveChangesAsync(ct);
+            }
+            results.Add(new ConceptConfirmationResult(name, created ? "created" : alreadyLinked ? "already_linked" : "linked_existing", conceptId));
+        }
+        return results.ToArray();
+    }
+
+    private async Task<DocumentIntelligenceDto> ToIntelligenceDto(LearningDocument d, CancellationToken ct)
+    {
+        var chunkQuery = from chunk in db.Chunks.AsNoTracking()
+            join section in db.Sections.AsNoTracking() on chunk.SectionId equals section.Id
+            where section.DocumentId == d.Id
+            select chunk.Embedding;
+        var total = await chunkQuery.CountAsync(ct);
+        var embedded = await chunkQuery.CountAsync(e => e != null, ct);
+        return new(
+            d.IntelligenceStatus.ToString(), d.Summary, DocumentIntelligenceJson.DeserializeStrings(d.KeywordsJson),
+            DocumentIntelligenceJson.DeserializeConcepts(d.SuggestedConceptsJson), DocumentIntelligenceJson.DeserializeStrings(d.SuggestedPrerequisitesJson),
+            d.IntelligenceErrorCode, embedded, total);
     }
 
     private async Task<LearningDocument> Require(Guid owner, Guid id, CancellationToken ct) =>
@@ -274,6 +368,247 @@ public sealed class DocumentWorker(IServiceScopeFactory scopes, ILogger<Document
             var dedup = $"document:{documentId}";
             if (!await db.Notifications.AnyAsync(n => n.OwnerId == owner && n.DeduplicationKey == dedup, ct))
                 db.Notifications.Add(new() { OwnerId = owner, DeduplicationKey = dedup, Kind = "document", Title = "Your document text is ready." });
+        }
+        if (errorCode is null)
+        {
+            // Chain straight into intelligence analysis once text is ready — no separate user action needed to kick it off.
+            db.IntelligenceJobs.Add(new DocumentIntelligenceJob { DocumentId = documentId });
+            row.IntelligenceStatus = DocumentIntelligenceStatus.Pending;
+            // Same trigger point starts embedding backfill — a separate job/worker since it's resumable across
+            // many claim cycles (a document can have far more chunks than fit in one claimed batch), unlike the
+            // single-shot intelligence analysis above.
+            db.EmbeddingJobs.Add(new DocumentEmbeddingJob { DocumentId = documentId });
+        }
+        await db.SaveChangesAsync(ct);
+        await finish.CommitAsync(ct);
+        return true;
+    }
+}
+
+internal static class DocumentIntelligenceJson
+{
+    public static string? SerializeStrings(IReadOnlyList<string> items) => items.Count == 0 ? null : JsonSerializer.Serialize(items);
+    public static string[] DeserializeStrings(string? json) => json is null ? [] : JsonSerializer.Deserialize<string[]>(json) ?? [];
+    public static string? SerializeConcepts(IReadOnlyList<DocumentConceptSuggestion> items) => items.Count == 0 ? null : JsonSerializer.Serialize(items);
+    public static DocumentConceptSuggestion[] DeserializeConcepts(string? json) => json is null ? [] : JsonSerializer.Deserialize<DocumentConceptSuggestion[]>(json) ?? [];
+}
+
+/// <summary>
+/// Claim-based processor for <see cref="DocumentIntelligenceJob"/>, mirroring <see cref="DocumentWorker"/>'s
+/// FOR UPDATE SKIP LOCKED pattern exactly. Runs after text extraction completes; never retries when the AI
+/// provider simply isn't configured (that's not a transient failure, so burning the retry budget is pointless).
+/// </summary>
+public sealed class DocumentIntelligenceWorker(IServiceScopeFactory scopes, ILogger<DocumentIntelligenceWorker> logger, TimeProvider clock) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (await RunOne(stoppingToken)) continue;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception error) { logger.LogWarning("Document intelligence worker iteration failed ({ErrorType}).", error.GetType().Name); }
+            await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+        }
+    }
+
+    private async Task<bool> RunOne(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+        var now = clock.GetUtcNow();
+        var claim = Guid.NewGuid();
+        Guid documentId;
+        Guid owner;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var jobs = await db.IntelligenceJobs.FromSqlInterpolated($"""
+                SELECT j.* FROM "IntelligenceJobs" j JOIN "Documents" d ON d."Id" = j."DocumentId"
+                WHERE d."IntelligenceStatus" = {(int)DocumentIntelligenceStatus.Pending}
+                    OR (d."IntelligenceStatus" = {(int)DocumentIntelligenceStatus.Processing} AND j."ClaimedUntil" <= {now})
+                ORDER BY j."CreatedAt" LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+                """).ToListAsync(ct);
+            var job = jobs.SingleOrDefault();
+            if (job is null) return false;
+            var doc = await db.Documents.SingleAsync(d => d.Id == job.DocumentId, ct);
+            if (doc.IntelligenceStatus == DocumentIntelligenceStatus.Processing && job.Attempts >= 6)
+            {
+                doc.IntelligenceStatus = DocumentIntelligenceStatus.Failed;
+                doc.IntelligenceErrorCode = "job_interrupted";
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return true;
+            }
+            doc.IntelligenceStatus = DocumentIntelligenceStatus.Processing;
+            job.ClaimId = claim;
+            job.ClaimedUntil = now.AddMinutes(3);
+            job.Attempts++;
+            documentId = doc.Id; owner = doc.OwnerId;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        db.ChangeTracker.Clear();
+
+        DocumentIntelligenceResult? result = null;
+        string? errorCode = null;
+        var unavailable = false;
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(45));
+            result = await scope.ServiceProvider.GetRequiredService<IDocumentIntelligenceService>().AnalyzeAsync(owner, documentId, deadline.Token);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (AiProviderException error) when (error.Kind == AiErrorKind.ProviderUnavailable) { unavailable = true; }
+        catch (OperationCanceledException) { errorCode = "analysis_timeout"; }
+        catch (Exception error)
+        {
+            logger.LogWarning("Document intelligence analysis failed ({ErrorType}).", error.GetType().Name);
+            errorCode = "analysis_failed";
+        }
+
+        await using var finish = await db.LockOwner(owner, ct);
+        var active = await db.IntelligenceJobs.SingleOrDefaultAsync(j => j.DocumentId == documentId && j.ClaimId == claim, ct);
+        var row = active is null ? null : await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId, ct);
+        if (row is null) return true;
+        if (unavailable)
+        {
+            // Not configured isn't transient — retrying burns the claim budget for nothing, so this is terminal immediately.
+            row.IntelligenceStatus = DocumentIntelligenceStatus.Unavailable;
+        }
+        else
+        {
+            row.IntelligenceStatus = errorCode is null ? DocumentIntelligenceStatus.Completed : DocumentIntelligenceStatus.Failed;
+            row.IntelligenceErrorCode = errorCode;
+            if (errorCode is null && result is not null)
+            {
+                row.Summary = result.Summary.Length > 0 ? result.Summary : null;
+                row.KeywordsJson = DocumentIntelligenceJson.SerializeStrings(result.Keywords);
+                row.SuggestedConceptsJson = DocumentIntelligenceJson.SerializeConcepts(result.Concepts);
+                row.SuggestedPrerequisitesJson = DocumentIntelligenceJson.SerializeStrings(result.PrerequisiteSuggestions);
+            }
+        }
+        active!.ClaimedUntil = null;
+        active.ClaimId = null;
+        await db.SaveChangesAsync(ct);
+        await finish.CommitAsync(ct);
+        return true;
+    }
+}
+
+/// <summary>
+/// Claim-based embedding backfill, resumable across many claim cycles (unlike the single-shot intelligence
+/// worker) since a document can have far more chunks than fit in one batch. A job is claimable exactly while its
+/// document still has at least one chunk with <c>Embedding IS NULL</c> — there is no separate completion flag,
+/// completion is simply "no chunks left to embed." Not configured isn't a failure: the claim is released
+/// immediately without spending a retry attempt, so it starts working the moment a key is added. A batch that
+/// makes zero progress (every call in it failed) counts as one attempt; a batch with at least one success resets
+/// the attempt counter, since slow-but-working isn't the same as stuck. After 6 attempts with no progress the job
+/// is parked (<c>ClaimedUntil</c> pushed to <see cref="DateTimeOffset.MaxValue"/>) rather than endlessly retried.
+/// </summary>
+public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger<DocumentEmbeddingWorker> logger, TimeProvider clock) : BackgroundService
+{
+    private const int BatchSize = 20;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (await RunOne(stoppingToken)) continue;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception error) { logger.LogWarning("Document embedding worker iteration failed ({ErrorType}).", error.GetType().Name); }
+            await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+        }
+    }
+
+    private async Task<bool> RunOne(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+        var now = clock.GetUtcNow();
+        var claim = Guid.NewGuid();
+        Guid documentId;
+        Guid owner;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var jobs = await db.EmbeddingJobs.FromSqlInterpolated($"""
+                SELECT j.* FROM "EmbeddingJobs" j
+                WHERE EXISTS (
+                    SELECT 1 FROM "Chunks" c JOIN "Sections" s ON s."Id" = c."SectionId"
+                    WHERE s."DocumentId" = j."DocumentId" AND c."Embedding" IS NULL
+                )
+                AND (j."ClaimedUntil" IS NULL OR j."ClaimedUntil" <= {now})
+                ORDER BY j."CreatedAt" LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+                """).ToListAsync(ct);
+            var job = jobs.SingleOrDefault();
+            if (job is null) return false;
+            var doc = await db.Documents.SingleAsync(d => d.Id == job.DocumentId, ct);
+            documentId = doc.Id; owner = doc.OwnerId;
+            job.ClaimId = claim;
+            job.ClaimedUntil = now.AddMinutes(3);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        db.ChangeTracker.Clear();
+
+        var orchestrator = scope.ServiceProvider.GetRequiredService<IAiOrchestrator>();
+        var optionsValue = scope.ServiceProvider.GetRequiredService<IOptions<AiProviderOptions>>().Value;
+        var madeProgress = false;
+        var attempted = false;
+
+        if (orchestrator.IsConfigured)
+        {
+            attempted = true;
+            var batch = await (from chunk in db.Chunks
+                join section in db.Sections on chunk.SectionId equals section.Id
+                where section.DocumentId == documentId && chunk.Embedding == null
+                orderby chunk.CreatedAt
+                select chunk).Take(BatchSize).ToListAsync(ct);
+
+            foreach (var chunk in batch)
+            {
+                try
+                {
+                    var vector = await orchestrator.EmbedAsync(owner, chunk.Text, ct);
+                    chunk.Embedding = vector;
+                    chunk.EmbeddingModel = optionsValue.EmbeddingModel ?? "gemini-embedding-001";
+                    madeProgress = true;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (AiProviderException error)
+                {
+                    logger.LogWarning("Chunk embedding failed ({Kind}); it remains unembedded for a future attempt.", error.Kind);
+                }
+            }
+        }
+
+        await using var finish = await db.LockOwner(owner, ct);
+        var active = await db.EmbeddingJobs.SingleOrDefaultAsync(j => j.DocumentId == documentId && j.ClaimId == claim, ct);
+        if (active is null) return true;
+
+        if (!attempted)
+        {
+            // Unconfigured: release immediately without spending an attempt, so this starts working the instant a
+            // key is added rather than waiting out a parked retry budget.
+            active.ClaimedUntil = null;
+            active.ClaimId = null;
+        }
+        else if (madeProgress)
+        {
+            active.Attempts = 0;
+            active.ClaimedUntil = null;
+            active.ClaimId = null;
+        }
+        else
+        {
+            active.Attempts++;
+            active.ClaimedUntil = active.Attempts >= 6 ? DateTimeOffset.MaxValue : null;
+            active.ClaimId = null;
         }
         await db.SaveChangesAsync(ct);
         await finish.CommitAsync(ct);

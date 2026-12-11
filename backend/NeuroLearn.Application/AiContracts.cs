@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace NeuroLearn.Application;
 
 public record AiSettings(string Provider, string Model, int TimeoutSeconds, int MaxRetries);
@@ -8,23 +10,93 @@ public sealed class AiProviderOptions
     public string? ApiKey { get; set; }
     public int TimeoutSeconds { get; set; } = 30;
     public int MaxRetries { get; set; } = 1;
+
+    /// <summary>Fallback provider name (e.g. "openrouter"), tried when the primary provider fails or isn't configured.</summary>
+    public string? FallbackProvider { get; set; }
+    public string? FallbackModel { get; set; }
+    /// <summary>Embedding model name for providers that support embeddings (currently only Gemini).</summary>
+    public string? EmbeddingModel { get; set; }
+    /// <summary>Per-user daily cap on logical AI requests, independent of any provider-side rate limit.</summary>
+    public int DailyRequestLimitPerUser { get; set; } = 200;
 }
 public record AiSource(Guid Id, string Text);
 public record AiPrompt(string Instruction, string UserText, IReadOnlyList<AiSource> UntrustedSources, string SchemaName);
 public record AiResponse(string Json, int? InputTokens, int? OutputTokens);
 
+/// <summary>Normalized provider failure categories so orchestration logic never needs to branch on a specific provider's exception types.</summary>
+public enum AiErrorKind { Unauthorized, RateLimited, Timeout, InvalidRequest, ProviderUnavailable, Unknown }
+
+public sealed class AiProviderException(AiErrorKind kind, string message, Exception? inner = null) : Exception(message, inner)
+{
+    public AiErrorKind Kind { get; } = kind;
+}
+
+public record AiStreamChunk(string DeltaText, bool IsFinal, int? InputTokens, int? OutputTokens);
+
+/// <summary>
+/// Registry of structured-output JSON schemas, keyed by <see cref="AiPrompt.SchemaName"/>. Schemas are stored in
+/// plain lowercase-typed JSON Schema form (type/properties/items/required); each <see cref="IAiProvider"/> adapts
+/// this into whatever wire format its API expects. Unregistered schema names fall back to plain chat text.
+/// </summary>
+public interface IAiJsonSchemaRegistry
+{
+    void Register(string schemaName, JsonNode schema);
+    bool TryGet(string schemaName, out JsonNode? schema);
+}
+
 public interface IAiProvider
 {
     string Name { get; }
+    bool SupportsStreaming { get; }
+    bool SupportsEmbeddings { get; }
     Task<AiResponse> GenerateAsync(AiSettings settings, AiPrompt prompt, CancellationToken cancellationToken);
+    IAsyncEnumerable<AiStreamChunk> StreamAsync(AiSettings settings, AiPrompt prompt, CancellationToken cancellationToken);
+    Task<float[]> EmbedAsync(AiSettings settings, string text, CancellationToken cancellationToken);
 }
+
+/// <summary>Implemented alongside <see cref="IAiProvider"/> so the orchestrator can skip providers with no credential configured, without the core contract needing to expose credential state.</summary>
+public interface IAiProviderAvailability
+{
+    bool IsConfigured { get; }
+}
+
+/// <summary>
+/// Resilient, usage-tracked façade in front of one or more <see cref="IAiProvider"/>s. This is what the rest of the
+/// backend calls — nothing outside this file and its implementation should talk to a provider directly.
+/// </summary>
+public interface IAiOrchestrator
+{
+    /// <summary>True when at least one underlying provider has a non-empty API key configured.</summary>
+    bool IsConfigured { get; }
+    Task<AiResponse> GenerateAsync(Guid ownerId, AiPrompt prompt, CancellationToken cancellationToken);
+    IAsyncEnumerable<AiStreamChunk> StreamAsync(Guid ownerId, AiPrompt prompt, CancellationToken cancellationToken);
+    Task<float[]> EmbedAsync(Guid ownerId, string text, CancellationToken cancellationToken);
+}
+
+public record TutorCitation(string DocumentId, string ChunkId, string Quote);
+public record TutorTurnResult(Guid MessageId, string Reply, IReadOnlyList<TutorCitation> Citations, IReadOnlyList<string> FollowUps);
+
 public interface ITutorService
 {
-    Task<AiResponse> ReplyAsync(Guid userId, Guid conversationId, AiPrompt prompt, CancellationToken cancellationToken);
+    Task<TutorTurnResult> ReplyAsync(Guid ownerId, Guid conversationId, string message, Guid? conceptId, Guid? documentId, CancellationToken cancellationToken);
+    IAsyncEnumerable<AiStreamChunk> ReplyStreamAsync(Guid ownerId, Guid conversationId, string message, Guid? conceptId, Guid? documentId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Supplies document content for the tutor to ground its answers in. The current implementation
+/// (<c>KeywordDocumentContextProvider</c>) is a naive keyword-overlap stopgap; a later RAG task replaces it with
+/// real full-text/embedding search behind this same contract, so nothing calling this interface needs to change.
+/// </summary>
+public interface IDocumentContextProvider
+{
+    Task<IReadOnlyList<AiSource>> GetRelevantChunksAsync(Guid ownerId, Guid documentId, string query, int maxChunks, CancellationToken cancellationToken);
+}
+public record DocumentConceptSuggestion(string Name, string Summary);
+public record DocumentIntelligenceResult(string Summary, IReadOnlyList<string> Keywords,
+    IReadOnlyList<DocumentConceptSuggestion> Concepts, IReadOnlyList<string> PrerequisiteSuggestions);
 public interface IDocumentIntelligenceService
 {
-    Task<IReadOnlyList<Guid>> ExtractConceptsAsync(Guid ownerId, Guid documentId, CancellationToken cancellationToken);
+    Task<DocumentIntelligenceResult> AnalyzeAsync(Guid ownerId, Guid documentId, CancellationToken cancellationToken);
 }
 public interface IEmbeddingService
 {

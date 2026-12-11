@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NeuroLearn.Application;
 using NeuroLearn.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -180,6 +181,131 @@ public sealed class PostgresTests
     }
 
     [PostgresFact]
+    public async Task UnconfiguredAiLandsDocumentIntelligenceOnUnavailableNeverFailedOrCompleted()
+    {
+        await using var factory = await Factory();
+        using var client = Client(factory);
+        Authenticate(client, (await Register(client)).Body);
+        var subject = await Subject(client);
+        using var form = Upload(subject, "notes.txt", Encoding.UTF8.GetBytes("Fictional notes about derivatives."));
+        using var upload = await client.PostAsync("/api/v1/documents", form);
+        var doc = (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        string status;
+        while (true)
+        {
+            status = (await Call(client, "GET", $"/documents/{doc}/intelligence")).Body.GetProperty("status").GetString()!.ToLowerInvariant();
+            if (status is not ("notstarted" or "pending" or "processing")) break;
+            await Task.Delay(150, deadline.Token);
+        }
+        Assert.Equal("unavailable", status);
+    }
+
+    [PostgresFact]
+    public async Task DocumentIntelligenceStoresAiResultsTheConfirmEndpointIsIdempotentAndOwnershipScoped()
+    {
+        var topic = "Calculus";
+        var firstDoc = Guid.Empty;
+        var orchestrator = new ScriptedAiOrchestrator();
+        await using var factory = await FactoryWithOrchestrator(orchestrator);
+        using var owner = Client(factory);
+        using var stranger = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        Authenticate(stranger, (await Register(stranger)).Body);
+        var subject = await Subject(owner);
+
+        using var goodForm = Upload(subject, "good.txt", Encoding.UTF8.GetBytes("Fictional notes about derivatives."));
+        using var goodUpload = await owner.PostAsync("/api/v1/documents", goodForm);
+        firstDoc = (await goodUpload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        orchestrator.ResponseFor[firstDoc] = """
+            {"summary":"A document about derivatives.","keywords":["derivative","slope"],
+             "concepts":[{"name":"Derivative","summary":"Fictional concept summary."}],
+             "prerequisiteSuggestions":["Limits"]}
+            """;
+
+        using var badForm = Upload(subject, "bad.txt", Encoding.UTF8.GetBytes("Fictional notes about limits."));
+        using var badUpload = await owner.PostAsync("/api/v1/documents", badForm);
+        var secondDoc = (await badUpload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        orchestrator.ResponseFor[secondDoc] = "not valid json {{{";
+
+        foreach (var id in new[] { firstDoc, secondDoc })
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            string status;
+            while (true)
+            {
+                status = (await Call(owner, "GET", $"/documents/{id}/intelligence")).Body.GetProperty("status").GetString()!.ToLowerInvariant();
+                if (status is not ("notstarted" or "pending" or "processing")) break;
+                await Task.Delay(150, deadline.Token);
+            }
+            Assert.Equal("completed", status); // malformed AI output degrades to an empty-but-completed result, never "failed"
+        }
+
+        var goodResult = (await Call(owner, "GET", $"/documents/{firstDoc}/intelligence")).Body;
+        Assert.Equal("A document about derivatives.", goodResult.GetProperty("summary").GetString());
+        Assert.Equal("derivative", goodResult.GetProperty("keywords")[0].GetString());
+        Assert.Equal("Derivative", goodResult.GetProperty("concepts")[0].GetProperty("name").GetString());
+
+        var badResult = (await Call(owner, "GET", $"/documents/{secondDoc}/intelligence")).Body;
+        Assert.Null(badResult.GetProperty("summary").GetString());
+        Assert.Empty(badResult.GetProperty("keywords").EnumerateArray());
+
+        await AssertStatus(stranger.SendAsync(Message("GET", $"/documents/{firstDoc}/intelligence")), HttpStatusCode.NotFound);
+        var confirmBody = new
+        {
+            items = new[] { new { name = "Derivative", summary = "Fictional concept summary.", topicName = topic, prerequisiteNames = Array.Empty<string>() } },
+        };
+        await AssertStatus(stranger.SendAsync(Message("POST", $"/documents/{firstDoc}/concepts/confirm", confirmBody)), HttpStatusCode.NotFound);
+
+        var first = (await Call(owner, "POST", $"/documents/{firstDoc}/concepts/confirm", confirmBody)).Body;
+        Assert.Equal("created", first[0].GetProperty("status").GetString());
+        var conceptId = first[0].GetProperty("conceptId").GetGuid();
+
+        var second = (await Call(owner, "POST", $"/documents/{firstDoc}/concepts/confirm", confirmBody)).Body;
+        Assert.Equal("already_linked", second[0].GetProperty("status").GetString());
+        Assert.Equal(conceptId, second[0].GetProperty("conceptId").GetGuid());
+
+        var concepts = (await Call(owner, "GET", $"/subjects/{subject}/concepts")).Body;
+        Assert.Single(concepts.EnumerateArray(), c => c.GetProperty("id").GetGuid() == conceptId);
+    }
+
+    [PostgresFact]
+    public async Task EmbeddingWorkerBackfillsAllChunksAcrossMultipleResumedClaimsAndStampsTheModel()
+    {
+        var orchestrator = new ScriptedAiOrchestrator();
+        await using var factory = await FactoryWithOrchestrator(orchestrator);
+        using var client = Client(factory);
+        Authenticate(client, (await Register(client)).Body);
+        var subject = await Subject(client);
+
+        // ~35,000 chars -> 3 sections (16000/16000/~3000) -> 22 chunks at 1600 chars each, forcing the 20-chunk
+        // batch size to span at least two resumed claims rather than finishing in one.
+        var text = string.Concat(Enumerable.Repeat("The derivative measures the rate of change. ", 778));
+        using var form = Upload(subject, "long.txt", Encoding.UTF8.GetBytes(text));
+        using var upload = await client.PostAsync("/api/v1/documents", form);
+        var docId = (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        JsonElement intelligence;
+        while (true)
+        {
+            intelligence = (await Call(client, "GET", $"/documents/{docId}/intelligence")).Body;
+            var total = intelligence.GetProperty("chunksTotal").GetInt32();
+            var embedded = intelligence.GetProperty("chunksEmbedded").GetInt32();
+            if (total > 0 && embedded == total) break;
+            await Task.Delay(150, deadline.Token);
+        }
+
+        Assert.True(intelligence.GetProperty("chunksTotal").GetInt32() >= 21); // confirms this actually spanned >1 batch of 20
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+        var chunks = await db.Chunks.Where(c => db.Sections.Any(s => s.Id == c.SectionId && s.DocumentId == docId)).ToListAsync();
+        Assert.All(chunks, c => Assert.NotNull(c.Embedding));
+        Assert.All(chunks, c => Assert.Equal("gemini-embedding-001", c.EmbeddingModel));
+    }
+
+    [PostgresFact]
     public async Task ReviewIdempotencyAndNotificationDeduplicationPersist()
     {
         await using var factory = await Factory();
@@ -272,6 +398,31 @@ public sealed class PostgresTests
         Assert.Empty((await Call(teacher, "GET", $"/teacher/classrooms/{room}/progress")).Body.GetProperty("submissions").EnumerateArray());
     }
 
+    [PostgresFact]
+    public async Task TutorConversationsAreUnavailableWithoutAKeyButRenameDeleteAndTurnsEnforceOwnership()
+    {
+        await using var factory = await Factory();
+        using var owner = Client(factory);
+        using var intruder = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        Authenticate(intruder, (await Register(intruder)).Body);
+        var conversation = (await Call(owner, "POST", "/tutor/conversations", new { title = "Fictional study chat" })).Body.GetProperty("id").GetGuid();
+
+        await AssertStatus(intruder.SendAsync(Message("PATCH", $"/tutor/conversations/{conversation}", new { title = "Hijacked" })), HttpStatusCode.NotFound);
+        await AssertStatus(intruder.SendAsync(Message("DELETE", $"/tutor/conversations/{conversation}")), HttpStatusCode.NotFound);
+
+        // No GEMINI_API_KEY/OPENROUTER_API_KEY is configured in this test environment, so a real turn must report
+        // the AI tutor as unavailable rather than silently fabricating a reply — this is the behavior the audit
+        // required, exercised here end-to-end through the real route and DI-wired TutorService.
+        await AssertStatus(owner.SendAsync(Message("POST", "/tutor/turns", new { message = "Hello", conversationId = conversation })), HttpStatusCode.ServiceUnavailable);
+
+        await Call(owner, "PATCH", $"/tutor/conversations/{conversation}", new { title = "Renamed study chat" });
+        var (messagesBefore, _) = await Call(owner, "GET", $"/tutor/conversations/{conversation}/messages");
+        Assert.Empty(messagesBefore.EnumerateArray());
+        await Call(owner, "DELETE", $"/tutor/conversations/{conversation}");
+        await AssertStatus(owner.GetAsync($"/api/v1/tutor/conversations/{conversation}/messages"), HttpStatusCode.NotFound);
+    }
+
     private static MultipartFormDataContent Upload(Guid subject, string name, byte[] bytes)
     {
         var form = new MultipartFormDataContent();
@@ -312,6 +463,47 @@ public sealed class PostgresTests
         Environment.SetEnvironmentVariable("Jwt__SigningKey", TestSigningKey);
         Environment.SetEnvironmentVariable("Files__Root", Files);
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Testing"));
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
+        return factory;
+    }
+
+    /// <summary>Scripted, keyed-by-document-id <see cref="IAiOrchestrator"/> double for exercising the real
+    /// <see cref="DocumentIntelligenceWorker"/> end-to-end (real claim/storage logic) without any real network call.</summary>
+    private sealed class ScriptedAiOrchestrator : IAiOrchestrator
+    {
+        public bool IsConfigured => true;
+        public Dictionary<Guid, string> ResponseFor { get; } = [];
+
+        public Task<AiResponse> GenerateAsync(Guid ownerId, AiPrompt prompt, CancellationToken ct)
+        {
+            var documentId = prompt.UntrustedSources.Count > 0 ? prompt.UntrustedSources[0].Id : Guid.Empty;
+            return Task.FromResult(new AiResponse(ResponseFor.GetValueOrDefault(documentId, "{}"), 10, 5));
+        }
+
+        public IAsyncEnumerable<AiStreamChunk> StreamAsync(Guid ownerId, AiPrompt prompt, CancellationToken ct) => throw new NotSupportedException();
+
+        // Deterministic placeholder vector (not used for ranking assertions anywhere this orchestrator is used) —
+        // just enough for the embedding worker's end-to-end test to see Embedding/EmbeddingModel actually populated.
+        public Task<float[]> EmbedAsync(Guid ownerId, string text, CancellationToken ct) =>
+            Task.FromResult(new[] { (float)(text.Length % 97) / 97f });
+    }
+
+    private static async Task<WebApplicationFactory<Program>> FactoryWithOrchestrator(IAiOrchestrator orchestrator)
+    {
+        var connection = Environment.GetEnvironmentVariable("NEUROLEARN_TEST_POSTGRES")!;
+        if (!(new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test", StringComparison.Ordinal) ?? false))
+            throw new InvalidOperationException("Refusing integration writes to a database not ending in _test.");
+        Environment.SetEnvironmentVariable("ConnectionStrings__Main", connection);
+        Environment.SetEnvironmentVariable("Jwt__SigningKey", TestSigningKey);
+        Environment.SetEnvironmentVariable("Files__Root", Files);
+        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            // Appended after the app's own registrations, so this wins when IAiOrchestrator is resolved — the
+            // standard WebApplicationFactory override pattern, not a hack.
+            builder.ConfigureServices(services => services.AddScoped<IAiOrchestrator>(_ => orchestrator));
+        });
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
         return factory;

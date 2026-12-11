@@ -58,8 +58,17 @@ builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Config
 builder.Services.Configure<ResetEmailOptions>(builder.Configuration.GetSection("ResetEmail"));
 builder.Services.AddOptions<AiProviderOptions>().BindConfiguration("AI")
     .Validate(options => options.TimeoutSeconds is >= 5 and <= 120 && options.MaxRetries is >= 0 and <= 3,
-        "AI timeout and retries must be bounded.").ValidateOnStart();
-builder.Services.AddSingleton<ITutorService, UnavailableTutor>();
+        "AI timeout and retries must be bounded.")
+    .Validate(options => options.DailyRequestLimitPerUser is >= 0 and <= 10_000, "AI daily request limit must be bounded.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IAiJsonSchemaRegistry, AiJsonSchemaRegistry>();
+builder.Services.AddHttpClient<GeminiProvider>(client => client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/"));
+builder.Services.AddHttpClient<OpenRouterProvider>(client => client.BaseAddress = new Uri("https://openrouter.ai/api/v1/"));
+builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<GeminiProvider>());
+builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<OpenRouterProvider>());
+builder.Services.AddScoped<IAiOrchestrator, AiOrchestrator>();
+builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvider>();
+builder.Services.AddScoped<ITutorService, TutorService>();
 builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
 builder.Services.AddSingleton<IPasswordResetDelivery, ResetDelivery>();
 builder.Services.AddScoped<Sessions>();
@@ -72,6 +81,9 @@ builder.Services.AddScoped<TemplateService>();
 builder.Services.AddScoped<Documents>();
 builder.Services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();
 builder.Services.AddHostedService<DocumentWorker>();
+builder.Services.AddScoped<IDocumentIntelligenceService, DocumentIntelligenceService>();
+builder.Services.AddHostedService<DocumentIntelligenceWorker>();
+builder.Services.AddHostedService<DocumentEmbeddingWorker>();
 builder.Services.AddScoped<Productivity>();
 builder.Services.AddScoped<Notifications>();
 builder.Services.AddScoped<Classrooms>();

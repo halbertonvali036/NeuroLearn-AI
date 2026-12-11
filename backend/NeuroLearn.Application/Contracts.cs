@@ -41,6 +41,14 @@ public record ConceptDto(Guid Id, Guid SubjectId, string Topic, string Name, str
 public record LearningRecommendation(Guid ConceptId, Guid SubjectId, string Name, string Action, string Reason, double? Mastery);
 public record Page<T>(IReadOnlyList<T> Items, int Offset, int Limit, int Total);
 
+public record DocumentIntelligenceDto(string Status, string? Summary, IReadOnlyList<string> Keywords,
+    IReadOnlyList<DocumentConceptSuggestion> Concepts, IReadOnlyList<string> PrerequisiteSuggestions, string? ErrorCode,
+    int ChunksEmbedded, int ChunksTotal);
+public record ConceptConfirmation([Required, StringLength(55)] string Name, [Required, StringLength(1200)] string Summary,
+    [Required, StringLength(55)] string TopicName, string[]? PrerequisiteNames);
+public record ConfirmConceptsInput([Required, MinLength(1), MaxLength(50)] ConceptConfirmation[] Items);
+public record ConceptConfirmationResult(string Name, string Status, Guid? ConceptId);
+
 public record QuestionInput(
     Guid ConceptId, Difficulty Difficulty, [Required, StringLength(500)] string Prompt,
     [MinLength(2), MaxLength(6)] string[] Options, [Range(0, 5)] int CorrectOption,

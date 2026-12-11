@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using NeuroLearn.Domain;
+using NpgsqlTypes;
 
 namespace NeuroLearn.Infrastructure;
 
@@ -34,7 +35,10 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
     public DbSet<LearningDocument> Documents => Set<LearningDocument>();
     public DbSet<DocumentSection> Sections => Set<DocumentSection>();
     public DbSet<DocumentChunk> Chunks => Set<DocumentChunk>();
+    public DbSet<DocumentConcept> DocumentConcepts => Set<DocumentConcept>();
     public DbSet<DocumentJob> Jobs => Set<DocumentJob>();
+    public DbSet<DocumentIntelligenceJob> IntelligenceJobs => Set<DocumentIntelligenceJob>();
+    public DbSet<DocumentEmbeddingJob> EmbeddingJobs => Set<DocumentEmbeddingJob>();
     public DbSet<TutorConversation> Conversations => Set<TutorConversation>();
     public DbSet<TutorMessage> Messages => Set<TutorMessage>();
     public DbSet<AiRequest> AiRequests => Set<AiRequest>();
@@ -133,6 +137,16 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
         b.Entity<DocumentConcept>().HasOne<Concept>().WithMany().HasForeignKey(x => x.ConceptId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<DocumentJob>().HasOne<LearningDocument>().WithOne().HasForeignKey<DocumentJob>(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<DocumentJob>().HasIndex(x => x.ClaimedUntil);
+        b.Entity<DocumentIntelligenceJob>().HasOne<LearningDocument>().WithOne().HasForeignKey<DocumentIntelligenceJob>(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DocumentIntelligenceJob>().HasIndex(x => x.ClaimedUntil);
+        b.Entity<DocumentEmbeddingJob>().HasOne<LearningDocument>().WithOne().HasForeignKey<DocumentEmbeddingJob>(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DocumentEmbeddingJob>().HasIndex(x => x.ClaimedUntil);
+        // 'simple' (not 'english') deliberately: the app is trilingual (en/az/tr) and Postgres has no built-in
+        // Azerbaijani config, so this tokenizes without language-specific stemming to stay safe across all three
+        // rather than privileging one language's stemmer. Shadow property (not a Domain CLR property) because
+        // NpgsqlTsVector is an Npgsql-specific type and Domain must stay free of infrastructure dependencies.
+        b.Entity<DocumentChunk>().Property<NpgsqlTsVector>("SearchVector").HasComputedColumnSql("to_tsvector('simple', \"Text\")", stored: true);
+        b.Entity<DocumentChunk>().HasIndex("SearchVector").HasMethod("GIN");
         b.Entity<TutorMessage>().HasOne<TutorConversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<TutorMessage>().HasIndex(x => new { x.ConversationId, x.CreatedAt });
         b.Entity<TutorMessage>().HasOne<Concept>().WithMany().HasForeignKey(x => x.ConceptId).OnDelete(DeleteBehavior.SetNull);

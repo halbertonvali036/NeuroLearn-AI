@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NeuroLearn.Infrastructure;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 
 #nullable disable
 
@@ -592,8 +593,19 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.PrimitiveCollection<float[]>("Embedding")
+                        .HasColumnType("real[]");
+
+                    b.Property<string>("EmbeddingModel")
+                        .HasColumnType("text");
+
                     b.Property<int>("Position")
                         .HasColumnType("integer");
+
+                    b.Property<NpgsqlTsVector>("SearchVector")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tsvector")
+                        .HasComputedColumnSql("to_tsvector('simple', \"Text\")", true);
 
                     b.Property<Guid>("SectionId")
                         .HasColumnType("uuid");
@@ -603,6 +615,10 @@ namespace NeuroLearn.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SearchVector");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchVector"), "GIN");
 
                     b.HasIndex("SectionId", "Position")
                         .IsUnique();
@@ -622,7 +638,69 @@ namespace NeuroLearn.Infrastructure.Migrations
 
                     b.HasIndex("ConceptId");
 
-                    b.ToTable("DocumentConcept");
+                    b.ToTable("DocumentConcepts");
+                });
+
+            modelBuilder.Entity("NeuroLearn.Domain.DocumentEmbeddingJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimedUntil");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique();
+
+                    b.ToTable("EmbeddingJobs");
+                });
+
+            modelBuilder.Entity("NeuroLearn.Domain.DocumentIntelligenceJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimedUntil");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique();
+
+                    b.ToTable("IntelligenceJobs");
                 });
 
             modelBuilder.Entity("NeuroLearn.Domain.DocumentJob", b =>
@@ -781,6 +859,15 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<string>("ErrorCode")
                         .HasColumnType("text");
 
+                    b.Property<string>("IntelligenceErrorCode")
+                        .HasColumnType("text");
+
+                    b.Property<int>("IntelligenceStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("KeywordsJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
@@ -800,6 +887,15 @@ namespace NeuroLearn.Infrastructure.Migrations
 
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SuggestedConceptsJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SuggestedPrerequisitesJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("text");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1665,6 +1761,24 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.HasOne("NeuroLearn.Domain.LearningDocument", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NeuroLearn.Domain.DocumentEmbeddingJob", b =>
+                {
+                    b.HasOne("NeuroLearn.Domain.LearningDocument", null)
+                        .WithOne()
+                        .HasForeignKey("NeuroLearn.Domain.DocumentEmbeddingJob", "DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NeuroLearn.Domain.DocumentIntelligenceJob", b =>
+                {
+                    b.HasOne("NeuroLearn.Domain.LearningDocument", null)
+                        .WithOne()
+                        .HasForeignKey("NeuroLearn.Domain.DocumentIntelligenceJob", "DocumentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
