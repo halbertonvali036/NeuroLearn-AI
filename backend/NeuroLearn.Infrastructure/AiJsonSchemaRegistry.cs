@@ -104,6 +104,16 @@ public sealed class AiJsonSchemaRegistry : IAiJsonSchemaRegistry
             "required": ["cards"]
         }
         """)!);
+
+        Register("LearningExplanation", JsonNode.Parse("""
+        {
+            "type": "object",
+            "properties": {
+                "explanation": { "type": "string" }
+            },
+            "required": ["explanation"]
+        }
+        """)!);
     }
 
     public void Register(string schemaName, JsonNode schema) => _schemas[schemaName] = schema;

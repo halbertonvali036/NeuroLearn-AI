@@ -84,6 +84,12 @@ public static class CoreRoutes
             await service.RequireSubject(http.User.Owner(), id, ct);
             return await service.GetAsync(http.User.Owner(), id, ct);
         });
+        subjects.MapGet("/{id:guid}/learning-path/explain", async (Guid id, HttpContext http, CurriculumService service,
+            IKnowledgeGapExplanationService explainer, CancellationToken ct) =>
+        {
+            await service.RequireSubject(http.User.Owner(), id, ct);
+            return new { Explanation = await explainer.ExplainAsync(http.User.Owner(), id, ct) };
+        });
         subjects.MapGet("/{id:guid}/progress", async (Guid id, HttpContext http, CurriculumService service, CancellationToken ct) =>
         {
             await service.RequireSubject(http.User.Owner(), id, ct);
@@ -146,6 +152,10 @@ public static class CoreRoutes
         planner.MapDelete("/tasks/{id:guid}", async (Guid id, HttpContext http, PlannerService service, CancellationToken ct) =>
         { await service.Delete(http.User.Owner(), id, ct); return Results.NoContent(); });
         planner.MapPost("/plans", (PlanRequest input, HttpContext http, PlannerService service, CancellationToken ct) => service.Generate(http.User.Owner(), input, ct));
+        // Explains an already-generated plan; intentionally separate from /plans so a slow/unconfigured AI call
+        // can never block or fail plan generation itself.
+        planner.MapPost("/plans/explain", async (PlanResult input, HttpContext http, IStudyPlanExplanationService explainer, CancellationToken ct) =>
+            new { Explanation = await explainer.ExplainAsync(http.User.Owner(), input, ct) });
     }
 
     public static int Limit(int? limit) => Math.Clamp(limit ?? 30, 1, 100);

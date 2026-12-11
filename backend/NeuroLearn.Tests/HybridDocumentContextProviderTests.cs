@@ -178,14 +178,17 @@ public sealed class HybridDocumentContextProviderTests
     /// stray leftover job instead of the one this test just seeded. Rather than asserting on exactly which call
     /// claims our job (fragile under that pollution), loop until *our* document reaches the expected state,
     /// tolerating other claims in between - this is also a more faithful test of "resumable across many claim
-    /// cycles" than asserting a fixed call count would be.
+    /// cycles" than asserting a fixed call count would be. <c>RunOne()</c> returning false does NOT mean no job
+    /// will ever be claimable again - another test class's own concurrently-running worker can be holding every
+    /// currently-claimable row's lease for up to 3 minutes at the exact moment we poll, which is transient, not
+    /// a dead end; retry with a short backoff instead of treating it as fatal.
     /// </summary>
     private static async Task RunUntil(DocumentEmbeddingWorker worker, Func<Task<bool>> done, int maxIterations = 300)
     {
         for (var i = 0; i < maxIterations; i++)
         {
             if (await done()) return;
-            if (!await worker.RunOne(CancellationToken.None)) Assert.Fail("Worker found no claimable job before our document reached the expected state.");
+            if (!await worker.RunOne(CancellationToken.None)) await Task.Delay(100);
         }
         Assert.Fail($"Our document did not reach the expected state within {maxIterations} claim cycles - a real stuck/infinite-loop bug, not just pollution.");
     }

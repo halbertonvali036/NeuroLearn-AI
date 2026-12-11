@@ -128,3 +128,23 @@ public interface ILearningRecommendationService
 {
     Task<IReadOnlyList<LearningRecommendation>> GetAsync(Guid ownerId, Guid? subjectId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Explains, in natural language, what <see cref="CurriculumService.GetAsync"/>/<c>Recommendations</c> already
+/// decided deterministically - never a second opinion that could override a mastery score, recommended action, or
+/// prerequisite relationship. Pure (no DB writes beyond what the caller already did).
+/// </summary>
+public interface IKnowledgeGapExplanationService
+{
+    Task<string> ExplainAsync(Guid ownerId, Guid? subjectId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Explains, in natural language, a <see cref="PlanResult"/> that <see cref="PlannerService.Generate"/> already
+/// produced and persisted deterministically. Takes the plan as input rather than re-deriving it, so there is no
+/// second scheduling decision here - purely a narrative layer on top of an already-final plan.
+/// </summary>
+public interface IStudyPlanExplanationService
+{
+    Task<string> ExplainAsync(Guid ownerId, PlanResult plan, CancellationToken cancellationToken);
+}

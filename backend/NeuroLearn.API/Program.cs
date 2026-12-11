@@ -77,7 +77,9 @@ builder.Services.AddScoped<ILearningRecommendationService>(s => s.GetRequiredSer
 builder.Services.AddScoped<AssessmentService>();
 builder.Services.AddScoped<IQuizGenerationService, QuizGenerationService>();
 builder.Services.AddScoped<IFlashcardGenerationService, FlashcardGenerationService>();
+builder.Services.AddScoped<IKnowledgeGapExplanationService, KnowledgeGapExplanationService>();
 builder.Services.AddScoped<PlannerService>();
+builder.Services.AddScoped<IStudyPlanExplanationService, StudyPlanExplanationService>();
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<TemplateService>();
 builder.Services.AddScoped<Documents>();
