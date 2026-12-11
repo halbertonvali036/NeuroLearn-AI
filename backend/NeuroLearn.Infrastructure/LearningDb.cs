@@ -118,6 +118,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
         b.Entity<LearningActivity>().HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<StudyAvailability>().HasIndex(x => new { x.OwnerId, x.Day, x.FromMinute }).IsUnique();
         b.Entity<Card>().HasOne<Deck>().WithMany().HasForeignKey(x => x.DeckId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Card>().HasOne<Concept>().WithMany().HasForeignKey(x => x.ConceptId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Card>().HasIndex(x => new { x.DeckId, x.NextReview });
         b.Entity<CardReview>().HasOne<Card>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<CardReview>().HasIndex(x => new { x.OwnerId, x.SubmissionId }).IsUnique();

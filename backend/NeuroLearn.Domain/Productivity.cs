@@ -56,6 +56,8 @@ public sealed class Card : Record
     public double Ease { get; set; } = 2.5;
     public int IntervalDays { get; set; }
     public int Repetitions { get; set; }
+    public Guid? ConceptId { get; set; }
+    public string? SourceReference { get; set; }
 }
 
 public enum ReviewRating { Again, Hard, Good, Easy }

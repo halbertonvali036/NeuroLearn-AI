@@ -59,6 +59,22 @@ public static class ExtraRoutes
         decks.MapDelete("/{id:guid}/cards/{cid:guid}", async (Guid id, Guid cid, HttpContext http, Productivity service, CancellationToken ct) =>
         { await service.DeleteCard(http.User.Owner(), id, cid, ct); return Results.NoContent(); });
         decks.MapPost("/{id:guid}/cards/{cid:guid}/reviews", (Guid id, Guid cid, ReviewInput input, HttpContext http, Productivity service, CancellationToken ct) => service.Review(http.User.Owner(), id, cid, input, ct));
+        decks.MapPost("/{id:guid}/cards/generate", async (Guid id, FlashcardGenerationInput input, HttpContext http,
+            IFlashcardGenerationService generator, LearningDb db, CancellationToken ct) =>
+        {
+            var owner = http.User.Owner();
+            if (!await db.Decks.AnyAsync(d => d.Id == id && d.OwnerId == owner, ct)) throw RequestProblem.Missing();
+            var generated = await generator.GenerateAsync(owner, new FlashcardGenerationRequest(input.ConceptId, input.DocumentId, input.Count), ct);
+            return generated.Select(c => new GeneratedFlashcardDto(c.Front, c.Back, c.ConceptId, c.SourceReference)).ToArray();
+        });
+        decks.MapPost("/{id:guid}/cards/confirm", async (Guid id, FlashcardConfirmInput input, HttpContext http, Productivity service, CancellationToken ct) =>
+        {
+            var owner = http.User.Owner();
+            var saved = new List<CardDto>();
+            foreach (var item in input.Items)
+                saved.Add(await service.SaveCard(owner, id, null, new CardInput(item.Front, item.Back, item.ConceptId, item.SourceReference), ct));
+            return saved.ToArray();
+        });
         root.MapGet("/flashcard-reviews", (int? offset, int? limit, HttpContext http, Productivity service, CancellationToken ct) =>
             service.ReviewHistory(http.User.Owner(), CoreRoutes.Offset(offset), CoreRoutes.Limit(limit), ct)).WithTags("Flashcards");
 

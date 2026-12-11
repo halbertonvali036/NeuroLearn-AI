@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using NeuroLearn.Domain;
 
 namespace NeuroLearn.Application;
 
@@ -106,15 +107,23 @@ public interface IVectorSearch
 {
     Task<IReadOnlyList<AiSource>> SearchAsync(Guid ownerId, Guid documentId, float[] vector, int limit, CancellationToken cancellationToken);
 }
+/// <summary>
+/// <see cref="Difficulty"/> is always what the caller explicitly requested, never AI-inferred — mastery is passed
+/// to the generator only as wording-calibration context, not as something that can silently change the stored
+/// difficulty. Generation is pure (no DB writes); the caller is responsible for persisting via the normal
+/// deterministic validation path (<c>AssessmentService.AddQuestion</c>), same as any manually-created question.
+/// </summary>
+public record QuizGenerationRequest(Guid SubjectId, Guid ConceptId, Difficulty Difficulty, Guid? DocumentId, int Count);
 public interface IQuizGenerationService
 {
-    Task<IReadOnlyList<QuestionInput>> GenerateAsync(Guid ownerId, Guid documentId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<QuestionInput>> GenerateAsync(Guid ownerId, QuizGenerationRequest request, CancellationToken cancellationToken);
 }
+public record FlashcardGenerationRequest(Guid? ConceptId, Guid? DocumentId, int Count);
 public interface IFlashcardGenerationService
 {
-    Task<IReadOnlyList<GeneratedFlashcard>> GenerateAsync(Guid ownerId, Guid documentId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<GeneratedFlashcard>> GenerateAsync(Guid ownerId, FlashcardGenerationRequest request, CancellationToken cancellationToken);
 }
-public record GeneratedFlashcard(string Front, string Back);
+public record GeneratedFlashcard(string Front, string Back, Guid? ConceptId, string? SourceReference);
 public interface ILearningRecommendationService
 {
     Task<IReadOnlyList<LearningRecommendation>> GetAsync(Guid ownerId, Guid? subjectId, CancellationToken cancellationToken);

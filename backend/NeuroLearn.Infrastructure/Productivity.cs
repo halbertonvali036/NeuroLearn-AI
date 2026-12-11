@@ -6,9 +6,11 @@ using NeuroLearn.Domain;
 namespace NeuroLearn.Infrastructure;
 
 public record DeckInput([Required, StringLength(65)] string Name);
-public record CardInput([Required, StringLength(180)] string Front, [Required, StringLength(350)] string Back);
+public record CardInput([Required, StringLength(180)] string Front, [Required, StringLength(350)] string Back,
+    Guid? ConceptId = null, [StringLength(300)] string? SourceReference = null);
 public record ReviewInput(ReviewRating Rating, Guid SubmissionId);
-public record CardDto(Guid Id, string Front, string Back, DateTimeOffset NextReview, int Interval, int Repetitions, double Ease);
+public record CardDto(Guid Id, string Front, string Back, DateTimeOffset NextReview, int Interval, int Repetitions, double Ease,
+    Guid? ConceptId, string? SourceReference);
 public record DeckDto(Guid Id, string Name, CardDto[] Cards);
 public record FocusInput([Range(1, 90)] int Minutes, [RegularExpression("Low|Steady|High")] string? Energy);
 public record FocusTransition(FocusStatus Status);
@@ -16,7 +18,7 @@ public record FocusDto(Guid Id, int PlannedMinutes, int ActiveSeconds, FocusStat
     DateTimeOffset At, DateTimeOffset? FinishedAt, string? Energy);
 public record GoalInput([Required, StringLength(120)] string Title, [Range(5, 180)] int? DailyMinutes, bool Completed = false);
 
-public sealed class Productivity(LearningDb db, PlannerService planner, TimeProvider clock)
+public sealed class Productivity(LearningDb db, PlannerService planner, CurriculumService curriculum, TimeProvider clock)
 {
     public async Task<DeckDto[]> Decks(Guid owner, CancellationToken ct)
     {
@@ -53,6 +55,8 @@ public sealed class Productivity(LearningDb db, PlannerService planner, TimeProv
     {
         await using var transaction = await db.LockOwner(owner, ct);
         await RequireDeck(owner, deckId, ct);
+        if (input.ConceptId is { } conceptId && !await curriculum.OwnedConcepts(owner).AnyAsync(c => c.Id == conceptId, ct))
+            throw RequestProblem.Invalid("The concept does not belong to this account.");
         var card = id.HasValue ? await RequireCard(deckId, id.Value, ct) : new Card { DeckId = deckId, NextReview = clock.GetUtcNow() };
         if (!id.HasValue)
         {
@@ -61,6 +65,8 @@ public sealed class Productivity(LearningDb db, PlannerService planner, TimeProv
         }
         card.Front = CurriculumService.Required(input.Front, 180);
         card.Back = CurriculumService.Required(input.Back, 350);
+        card.ConceptId = input.ConceptId;
+        card.SourceReference = string.IsNullOrWhiteSpace(input.SourceReference) ? null : input.SourceReference.Trim();
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return CardDtoFor(card);
@@ -93,7 +99,8 @@ public sealed class Productivity(LearningDb db, PlannerService planner, TimeProv
         if (existing is not null)
         {
             if (existing.CardId != id || existing.Rating != input.Rating) throw RequestProblem.Conflict("Submission ID is already used.");
-            return new(id, card.Front, card.Back, existing.NextReview, existing.IntervalDays, existing.Repetitions, existing.Ease);
+            return new(id, card.Front, card.Back, existing.NextReview, existing.IntervalDays, existing.Repetitions, existing.Ease,
+                card.ConceptId, card.SourceReference);
         }
         var time = clock.GetUtcNow();
         var now = time.AddTicks(-(time.Ticks % 10));
@@ -185,7 +192,8 @@ public sealed class Productivity(LearningDb db, PlannerService planner, TimeProv
         await db.Decks.SingleOrDefaultAsync(d => d.OwnerId == owner && d.Id == id, ct) ?? throw RequestProblem.Missing();
     private async Task<Card> RequireCard(Guid deck, Guid id, CancellationToken ct) =>
         await db.Cards.SingleOrDefaultAsync(c => c.DeckId == deck && c.Id == id, ct) ?? throw RequestProblem.Missing();
-    private static CardDto CardDtoFor(Card card) => new(card.Id, card.Front, card.Back, card.NextReview, card.IntervalDays, card.Repetitions, card.Ease);
+    private static CardDto CardDtoFor(Card card) => new(card.Id, card.Front, card.Back, card.NextReview, card.IntervalDays, card.Repetitions, card.Ease,
+        card.ConceptId, card.SourceReference);
     private static FocusDto FocusDtoFor(FocusSession f) => new(f.Id, f.PlannedMinutes, f.ActiveSeconds, f.Status, f.RunningSince, f.CreatedAt, f.FinishedAt, f.Energy);
 }
 

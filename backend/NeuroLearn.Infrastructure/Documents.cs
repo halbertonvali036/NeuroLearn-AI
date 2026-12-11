@@ -10,6 +10,8 @@ using NeuroLearn.Domain;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("NeuroLearn.Tests")]
+
 namespace NeuroLearn.Infrastructure;
 
 public record DocumentDto(Guid Id, Guid SubjectId, string Name, string ContentType, long Size, DocumentStatus Status,
@@ -510,7 +512,7 @@ public sealed class DocumentIntelligenceWorker(IServiceScopeFactory scopes, ILog
 /// </summary>
 public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger<DocumentEmbeddingWorker> logger, TimeProvider clock) : BackgroundService
 {
-    private const int BatchSize = 20;
+    internal const int BatchSize = 20;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -526,7 +528,9 @@ public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger
         }
     }
 
-    private async Task<bool> RunOne(CancellationToken ct)
+    // internal (not private): exercised directly by HybridDocumentContextProviderTests to test one claim cycle
+    // at a time without running the full BackgroundService loop.
+    internal async Task<bool> RunOne(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LearningDb>();

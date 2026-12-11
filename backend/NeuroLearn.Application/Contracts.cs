@@ -53,6 +53,13 @@ public record QuestionInput(
     Guid ConceptId, Difficulty Difficulty, [Required, StringLength(500)] string Prompt,
     [MinLength(2), MaxLength(6)] string[] Options, [Range(0, 5)] int CorrectOption,
     [Required, StringLength(1200)] string Explanation);
+public record QuizGenerationInput(Guid ConceptId, Difficulty Difficulty, Guid? DocumentId, [Range(1, 20)] int Count = 5);
+public record QuizGenerationResultDto(PublicQuestion[] Created, int Generated, int Skipped);
+public record FlashcardGenerationInput(Guid? ConceptId, Guid? DocumentId, [Range(1, 20)] int Count = 5);
+public record GeneratedFlashcardDto(string Front, string Back, Guid? ConceptId, string? SourceReference);
+public record FlashcardConfirmInput([Required, MinLength(1), MaxLength(20)] FlashcardConfirmItem[] Items);
+public record FlashcardConfirmItem([Required, StringLength(180)] string Front, [Required, StringLength(350)] string Back,
+    Guid? ConceptId, [StringLength(300)] string? SourceReference);
 public record AssessmentInput(Guid SubjectId, Guid? ConceptId, [Required, StringLength(80)] string Title,
     AssessmentMode Mode, Difficulty Difficulty, [Range(1, 20)] int QuestionLimit = 5);
 public record StartRequest(Guid SubjectId, Guid? ConceptId, Difficulty Difficulty, AssessmentMode Mode, Guid? AssessmentId = null);

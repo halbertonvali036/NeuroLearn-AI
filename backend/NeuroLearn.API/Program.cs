@@ -75,6 +75,8 @@ builder.Services.AddScoped<Sessions>();
 builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<ILearningRecommendationService>(s => s.GetRequiredService<CurriculumService>());
 builder.Services.AddScoped<AssessmentService>();
+builder.Services.AddScoped<IQuizGenerationService, QuizGenerationService>();
+builder.Services.AddScoped<IFlashcardGenerationService, FlashcardGenerationService>();
 builder.Services.AddScoped<PlannerService>();
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<TemplateService>();

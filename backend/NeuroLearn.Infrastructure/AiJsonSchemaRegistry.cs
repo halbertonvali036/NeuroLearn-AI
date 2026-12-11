@@ -60,6 +60,50 @@ public sealed class AiJsonSchemaRegistry : IAiJsonSchemaRegistry
             "required": ["summary", "keywords", "concepts", "prerequisiteSuggestions"]
         }
         """)!);
+
+        Register("QuizGeneration", JsonNode.Parse("""
+        {
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "prompt": { "type": "string" },
+                            "options": { "type": "array", "items": { "type": "string" } },
+                            "correctOption": { "type": "integer" },
+                            "explanation": { "type": "string" },
+                            "sourceReference": { "type": ["string", "null"] }
+                        },
+                        "required": ["prompt", "options", "correctOption", "explanation", "sourceReference"]
+                    }
+                }
+            },
+            "required": ["questions"]
+        }
+        """)!);
+
+        Register("FlashcardGeneration", JsonNode.Parse("""
+        {
+            "type": "object",
+            "properties": {
+                "cards": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "front": { "type": "string" },
+                            "back": { "type": "string" },
+                            "sourceReference": { "type": ["string", "null"] }
+                        },
+                        "required": ["front", "back", "sourceReference"]
+                    }
+                }
+            },
+            "required": ["cards"]
+        }
+        """)!);
     }
 
     public void Register(string schemaName, JsonNode schema) => _schemas[schemaName] = schema;

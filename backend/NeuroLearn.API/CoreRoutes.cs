@@ -92,6 +92,24 @@ public static class CoreRoutes
         });
         subjects.MapPost("/{id:guid}/questions", (Guid id, QuestionInput input, HttpContext http, AssessmentService service, CancellationToken ct) =>
             service.AddQuestion(http.User.Owner(), id, input, ct));
+        subjects.MapPost("/{id:guid}/questions/generate", async (Guid id, QuizGenerationInput input, HttpContext http,
+            IQuizGenerationService generator, AssessmentService assessment, LearningDb db, CancellationToken ct) =>
+        {
+            var owner = http.User.Owner();
+            var generated = await generator.GenerateAsync(owner,
+                new QuizGenerationRequest(id, input.ConceptId, input.Difficulty, input.DocumentId, input.Count), ct);
+            var created = new List<PublicQuestion>();
+            var skipped = 0;
+            foreach (var question in generated)
+            {
+                var normalizedPrompt = question.Prompt.Trim().ToLower();
+                var duplicate = await db.Questions.AnyAsync(q => q.ConceptId == question.ConceptId && q.Prompt.Trim().ToLower() == normalizedPrompt, ct);
+                if (duplicate) { skipped++; continue; }
+                try { created.Add(await assessment.AddQuestion(owner, id, question, ct)); }
+                catch (RequestProblem) { skipped++; }
+            }
+            return new QuizGenerationResultDto(created.ToArray(), generated.Count, skipped);
+        });
         root.MapGet("/subject-templates", () => TemplateService.Templates);
         root.MapPost("/subject-templates/{key}/copy", (string key, HttpContext http, TemplateService service, CancellationToken ct) =>
             service.Copy(http.User.Owner(), key, ct));

@@ -435,6 +435,9 @@ namespace NeuroLearn.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("ConceptId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -460,7 +463,12 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<int>("Repetitions")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SourceReference")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ConceptId");
 
                     b.HasIndex("DeckId", "NextReview");
 
@@ -1692,6 +1700,11 @@ namespace NeuroLearn.Infrastructure.Migrations
 
             modelBuilder.Entity("NeuroLearn.Domain.Card", b =>
                 {
+                    b.HasOne("NeuroLearn.Domain.Concept", null)
+                        .WithMany()
+                        .HasForeignKey("ConceptId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("NeuroLearn.Domain.Deck", null)
                         .WithMany()
                         .HasForeignKey("DeckId")
