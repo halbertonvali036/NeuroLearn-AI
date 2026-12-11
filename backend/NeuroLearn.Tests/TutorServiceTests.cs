@@ -45,11 +45,8 @@ public sealed class TutorServiceTests
             if (!ThrowBeforeAnyStreamChunk && ThrowDuringStream is { } late) throw late;
         }
 
-        public Func<string, float[]>? OnEmbed;
-
         public Task<float[]> EmbedAsync(Guid ownerId, string text, CancellationToken ct) =>
-            OnEmbed is { } embed ? Task.FromResult(embed(text))
-                : Task.FromException<float[]>(new AiProviderException(AiErrorKind.ProviderUnavailable, "no embedding configured in this fake"));
+            Task.FromException<float[]>(new AiProviderException(AiErrorKind.ProviderUnavailable, "no embedding configured in this fake"));
     }
 
     private static async Task<(LearningDb Db, Guid Owner, Guid Conversation)> NewDb()
