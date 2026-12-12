@@ -1,9 +1,10 @@
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Layers, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp, useWorkspace } from '../../app/store'
+import Mascot from '../../components/Mascot'
 import { Button, Empty, Modal, PageHeading, Panel, Pill, Progress } from '../../components/ui'
 import { day, displayDay, newId, rateCard } from '../../domain/learning'
 import type { Flashcard, Rating } from '../../domain/models'
@@ -15,6 +16,7 @@ type Draft = GeneratedCard & { selected: boolean }
 export default function FlashcardsPage() {
   const { t } = useTranslation()
   const workspace = useWorkspace()
+  const reduced = useReducedMotion() || workspace.preferences.motion
   const { update, notify } = useApp()
   const [params, setParams] = useSearchParams()
   const deck = workspace.decks.find((item) => item.id === params.get('deck')) ?? workspace.decks[0]
@@ -147,8 +149,8 @@ export default function FlashcardsPage() {
           </div>
         </div> : queue ? reviewing ? <div className="stack">
           <Progress value={Math.round(index / queue.length * 100)} label="Review progress" />
-          <motion.button type="button" className="review-card" onClick={() => setFlipped(!flipped)} aria-pressed={flipped} animate={{ rotateY: flipped ? 180 : 0 }} transition={{ duration: workspace.preferences.motion ? 0 : 0.28 }}>
-            <span className={flipped ? 'flip-content' : undefined}><small>{flipped ? 'ANSWER' : `CARD ${index + 1} OF ${queue.length}`}</small><strong>{flipped ? reviewing.back : reviewing.front}</strong><span>{flipped ? 'Show prompt' : 'Flip to reveal'}</span></span>
+          <motion.button type="button" className="review-card" onClick={() => setFlipped(!flipped)} aria-pressed={flipped} animate={{ rotateY: flipped && !reduced ? 180 : 0 }} transition={{ duration: reduced ? 0 : 0.38, ease: [.3, .7, .3, 1] }}>
+            <span className={flipped && !reduced ? 'flip-content' : undefined}><Mascot state="reading" paused={workspace.preferences.motion}/><small>{flipped ? 'ANSWER' : `CARD ${index + 1} OF ${queue.length}`}</small><strong>{flipped ? reviewing.back : reviewing.front}</strong><span>{flipped ? 'Show prompt' : 'Flip to reveal'}</span></span>
           </motion.button>
           <div className="actions">{ratings.map((rating) => <Button key={rating} variant={rating === 'Good' ? 'primary' : 'secondary'} disabled={!flipped || busy || (submission.current?.card === reviewing.id && submission.current.rating !== rating)} onClick={() => rate(rating)}>{rating}</Button>)}</div>
           <Button variant="ghost" onClick={() => setQueue(undefined)}>End review</Button>

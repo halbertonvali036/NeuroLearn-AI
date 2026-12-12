@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useApp, useWorkspace } from '../../app/store'
 import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
+import { DocumentDrop } from '../../components/DocumentDrop'
 import { day, newId } from '../../domain/learning'
 import type { DocumentRecord } from '../../domain/models'
 import { mockDocuments } from '../../services/mock'
@@ -88,7 +89,7 @@ export default function DocumentsPage() {
     </div>
     <Modal open={upload} onOpenChange={setUpload} title="Add a demo document" description="PDF or TXT, up to 5 MB. Use fictional files only. No file bytes are sent to a server or persisted.">
       <form className="form-stack" onSubmit={(event) => void submit(event)}>
-        <label>File<input type="file" name="file" accept=".pdf,.txt" required /></label>
+        <DocumentDrop paused={workspace.preferences.motion}/>
         <label>Subject<select name="subject" required defaultValue={params.get('subject') ?? selected?.subjectId ?? workspace.subjects[0]?.id}>{workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
         {error && <ErrorState message={error} />}
         <Button variant="primary" type="submit"><Upload size={16} /> Run demo processing</Button>

@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
-import { BookOpen, Bot, MessageSquare, Plus, Send, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { BookOpen, MessageSquare, Plus, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useApp, useWorkspace } from '../../app/store'
+import Mascot from '../../components/Mascot'
 import { Button, ErrorState, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
 import { newId } from '../../domain/learning'
 import type { TutorMode, TutorRequest } from '../../domain/models'
@@ -68,14 +69,14 @@ export default function TutorPage() {
         </div>
         {unavailable && <ErrorState message="This document is unavailable for tutoring. Select a ready document or continue without one." retry={() => setDocument('')} />}
         <div className="conversation" aria-live="polite">
-          {!active?.turns.length && !mutation.isPending && <div className="tutor-welcome"><span className="icon-box tone-violet"><Bot size={25} /></span><h2>{concept ? `Let’s work through ${concept.name}` : 'What are you working on?'}</h2><p>Replies use preset teaching patterns and local demo notes. Use fictional examples.</p><div className="actions"><Button size="small" onClick={() => send(concept ? `Help me with ${concept.name}` : 'How can I break down a difficult topic?')}>Give me a starting hint</Button><Button size="small" onClick={() => send('Give me a practice question')}>Give me a practice question</Button></div></div>}
+          {!active?.turns.length && !mutation.isPending && <div className="tutor-welcome"><span className="tutor-mascot"><Mascot state="greeting" paused={workspace.preferences.motion}/></span><h2>{concept ? `Let’s work through ${concept.name}` : 'What are you working on?'}</h2><p>Replies use preset teaching patterns and local demo notes. Use fictional examples.</p><div className="actions"><Button size="small" onClick={() => send(concept ? `Help me with ${concept.name}` : 'How can I break down a difficult topic?')}>Give me a starting hint</Button><Button size="small" onClick={() => send('Give me a practice question')}>Give me a practice question</Button></div></div>}
           {active?.turns.map((turn) => <article className="chat-turn" key={turn.id}>
-            <div className="user-message">{turn.question}</div><div className="tutor-message"><span className="icon-box tone-violet"><Bot size={16} /></span><div><strong>NeuroLearn Tutor</strong><p>{turn.reply.text}</p>
+            <div className="user-message">{turn.question}</div><div className="tutor-message"><span className="icon-box tone-violet"><Sparkles size={16} /></span><div><strong>NeuroLearn Tutor</strong><p>{turn.reply.text}</p>
               {turn.reply.citation && <div className="citation"><BookOpen size={15} /><span>{turn.reply.citation.label} · {turn.reply.citation.detail}</span></div>}
               <div className="actions"><Button size="icon" variant="ghost" aria-label="Helpful" aria-pressed={turn.feedback === 'helpful'} onClick={() => feedback(turn.id, 'helpful')}><ThumbsUp size={15} /></Button><Button size="icon" variant="ghost" aria-label="Not helpful" aria-pressed={turn.feedback === 'unhelpful'} onClick={() => feedback(turn.id, 'unhelpful')}><ThumbsDown size={15} /></Button></div>
             </div></div>
           </article>)}
-          {mutation.isPending && <><p className="user-message">{mutation.variables?.request.message}</p><Skeleton label="Preparing a demo response" /></>}
+          {mutation.isPending && <><p className="user-message">{mutation.variables?.request.message}</p><div className="processing-state"><Mascot state="thinking" paused={workspace.preferences.motion}/><Skeleton label="Preparing a demo response"/></div></>}
           {mutation.isError && <ErrorState message="The demo reply couldn’t be prepared." retry={() => { if (mutation.variables) mutation.mutate(mutation.variables) }} />}
         </div>
         {active?.turns.at(-1)?.reply.followups && <div className="actions followups">{active.turns.at(-1)!.reply.followups.map((item) => <Button size="small" key={item} disabled={mutation.isPending || unavailable} onClick={() => send(item)}>{item}</Button>)}</div>}

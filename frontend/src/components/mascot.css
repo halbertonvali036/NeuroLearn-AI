@@ -1,0 +1,61 @@
+.mascot { display: block; width: 100%; height: auto; overflow: visible; pointer-events: none; }
+.mascot-head {
+  transform-origin: 50% 54%;
+  transform: translate(var(--head-x, calc(var(--look-x, 0px) * .48)), var(--head-y, calc(var(--look-y, 0px) * .4))) rotate(var(--head-tilt, var(--look-tilt, 0deg)));
+}
+.mascot-pupil { transform: translate(var(--gaze-x, var(--look-x, 0px)), var(--gaze-y, var(--look-y, 0px))); }
+.mascot-eye { transform-origin: center; transform-box: fill-box; }
+.mascot-hand { transform-origin: 27% 70%; transform-box: fill-box; }
+.mascot-page { transform-origin: left bottom; transform-box: fill-box; }
+.mascot-eyelid, .mascot-delight, .mascot-thought, .mascot-concern, .mascot-sparks, .mascot-status-lights { opacity: 0; }
+.mascot[data-active="true"] :is(.mascot-head, .mascot-eye, .mascot-pupil, .mascot-eyelid, .mascot-hand, .mascot-expression > *) { transition: opacity .18s ease, scale .23s ease, rotate .28s ease, translate .24s ease; }
+.mascot[data-state="attention"] { --head-x: 4px; --head-y: 1px; --head-tilt: 3deg; --gaze-x: 8px; --gaze-y: 2px; }
+.mascot[data-state="reading"], .mascot[data-state="focus"] { --head-y: 3px; --head-tilt: 2deg; --gaze-y: 6px; }
+.mascot[data-state="privacy"] { --head-x: -2px; --head-y: -2px; --head-tilt: -5deg; }
+.mascot[data-state="sleeping"] { --head-y: 4px; --head-tilt: 6deg; }
+.mascot[data-state="error"] { --head-y: 2px; --head-tilt: -3deg; --gaze-y: 2px; }
+.mascot:is([data-state="thinking"], [data-state="loading"]) { --head-tilt: 4deg; --gaze-x: 5px; --gaze-y: -5px; }
+.mascot[data-state="privacy"] .mascot-hand { translate: -2px -7px; rotate: -9deg; }
+.mascot:is([data-state="privacy"], [data-state="sleeping"]) .mascot-eye { scale: 1 .05; opacity: 0; }
+.mascot:is([data-state="privacy"], [data-state="sleeping"]) .mascot-eyelid { opacity: 1; }
+.mascot:is([data-state="celebrating"], [data-state="thinking"], [data-state="loading"], [data-state="error"], [data-state="sleeping"]) .mascot-smile { opacity: 0; }
+.mascot[data-state="celebrating"] :is(.mascot-delight, .mascot-sparks),
+.mascot:is([data-state="thinking"], [data-state="loading"], [data-state="sleeping"]) .mascot-thought,
+.mascot:is([data-state="thinking"], [data-state="loading"]) .mascot-status-lights,
+.mascot[data-state="error"] .mascot-concern { opacity: 1; }
+.mascot[data-active="true"] :is(.mascot-head-float, .mascot-body) { animation: mascot-breathe 5.4s ease-in-out infinite; }
+.mascot[data-active="true"] .mascot-body { animation-duration: 6.4s; animation-direction: reverse; }
+.mascot[data-active="true"]:not([data-state="privacy"], [data-state="sleeping"]) .mascot-eye { animation: mascot-blink 6.8s ease-in-out infinite; }
+.mascot[data-active="true"] .eye-right { animation-delay: .025s !important; }
+.mascot[data-active="true"]:is([data-state="idle"], [data-state="reading"]) .mascot-page { animation: mascot-page 8.8s ease-in-out infinite; }
+.mascot[data-active="true"][data-state="reading"] .mascot-pupil { animation: mascot-read 4.6s ease-in-out infinite; }
+.mascot[data-active="true"][data-state="attention"] .mascot-pupil { animation: mascot-attend 2.4s ease-in-out infinite; }
+.mascot[data-active="true"][data-state="greeting"] .mascot-head-float { animation: mascot-hello .65s cubic-bezier(.2,.75,.3,1) both, mascot-breathe 5.4s .65s ease-in-out infinite; }
+.mascot[data-active="true"]:is([data-state="greeting"], [data-state="celebrating"]) .right-hand { animation: mascot-wave .85s ease-in-out both; }
+.mascot[data-active="true"][data-state="celebrating"] .mascot-sparks { animation: mascot-spark .85s ease-out both; }
+.mascot[data-active="true"] .mascot-status-lights > circle { animation: mascot-dots 1.6s ease-in-out infinite alternate; }
+.mascot[data-active="true"] .mascot-status-lights > circle:nth-child(2) { animation-delay: .18s; }
+.mascot[data-active="true"] .mascot-status-lights > circle:nth-child(3) { animation-delay: .36s; }
+@keyframes mascot-breathe { 50% { translate: 0 -2px; } }
+@keyframes mascot-blink { 0%, 11%, 13%, 68%, 70%, 100% { scale: 1; } 12%, 69% { scale: 1 .07; } }
+@keyframes mascot-page { 0%, 70%, 90%, 100% { scale: 1; } 80% { scale: .55 1.48; rotate: -11deg; } }
+@keyframes mascot-read { 50% { translate: 5px 1px; } }
+@keyframes mascot-attend { 50% { translate: -4px .7px; } }
+@keyframes mascot-hello { 0% { translate: 0 4px; } 55% { translate: 0 -6px; rotate: -1.2deg; } }
+@keyframes mascot-wave { 32% { translate: -3px -10px; rotate: -13deg; } 63% { translate: -2px -6px; rotate: -7deg; } }
+@keyframes mascot-spark { from { opacity: 0; translate: 0 9px; } 44% { opacity: 1; } to { opacity: .5; translate: 0 -5px; } }
+@keyframes mascot-dots { to { opacity: .28; } }
+.mascot-stage { position: relative; isolation: isolate; display: grid; place-items: center; min-width: 0; }
+.mascot-stage::before {
+  content: ""; position: absolute; z-index: -1; inset: 1% 2%; border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 55%, #ffc06b38, transparent 43%), radial-gradient(ellipse at 49% 53%, #428bff5c, transparent 71%);
+}
+.mascot-orbits { width: 100%; height: 100%; position: absolute; inset: 0; z-index: -1; overflow: visible; }
+.mascot-stage > .mascot { width: 77%; }
+.mascot-stage:has(.mascot[data-active="true"]) .ambient-spark { animation: mascot-particle 5.7s ease-in-out infinite alternate; }
+.mascot-stage:has(.mascot[data-active="true"]) .ambient-spark:nth-of-type(odd) { animation-delay: -2.2s; }
+@keyframes mascot-particle { to { opacity: .23; translate: 0 -5px; } }
+@media (prefers-reduced-motion: reduce) {
+  .mascot *, .mascot-stage * { animation: none !important; transition: none !important; }
+}
+.reduce-motion .mascot *, .reduce-motion .mascot-stage * { animation: none !important; transition: none !important; }
