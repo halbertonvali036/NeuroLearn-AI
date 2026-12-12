@@ -1,21 +1,29 @@
-import { useState, type FormEvent } from 'react'
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Brand } from '../../components/Brand'
 import { Button, ErrorState, Pill } from '../../components/ui'
 import { useApp } from '../../app/store'
 import { http } from '../../services/http'
+import { useAuthMascot } from './authMascot'
 
 export default function RealAuthPage() {
   const { page } = useParams()
+  const { t } = useTranslation()
   const navigate = useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [revealed, setRevealed] = useState(false)
+  const [invalid, setInvalid] = useState(false)
   const [reset] = useState(() => new URLSearchParams(window.location.hash.slice(1)))
   const register = page === 'register'
   const forgot = page === 'forgot'
   const resetting = page === 'reset'
   const title = register ? 'Create your account' : forgot ? 'Reset your password' : resetting ? 'Choose a new password' : 'Welcome back'
+  useAuthMascot(pending ? 'loading' : error || invalid ? 'error' : message ? 'celebrating' : 'idle')
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -25,6 +33,7 @@ export default function RealAuthPage() {
     const password = String(data.get('password') ?? '')
     setPending(true)
     setError('')
+    setInvalid(false)
     try {
       if (forgot) setMessage((await http.forgot(email)).message)
       else if (resetting) {
@@ -35,27 +44,31 @@ export default function RealAuthPage() {
         else await http.login(email, password)
         useApp.getState().signedOut()
         await useApp.getState().refresh()
-        navigate('/app', { replace: true })
+        navigate('/app', { replace: true, state: { greeted: true } })
       }
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'The request could not be completed.') }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) }
     finally { setPending(false) }
   }
 
-  return <div className="public-page"><header className="public-nav"><Brand /></header><main className="auth-main">
-    <section className="panel auth-card"><Pill tone="violet">NeuroLearn account</Pill><h1>{title}</h1>
-      <p className="muted">{forgot ? 'We’ll send a link if password reset delivery is available and your account is eligible.' : 'Use your private learning workspace.'}</p>
-      <form className="form-stack" onSubmit={(event) => void submit(event)}>
-        {register && <label>Display name<input name="name" required minLength={2} maxLength={40} autoComplete="nickname" /></label>}
-        <label>Email<input name="email" type="email" defaultValue={resetting ? reset.get('email') ?? '' : ''} required maxLength={254} autoComplete="email" /></label>
-        {!forgot && <label>{resetting ? 'New password' : 'Password'}<input name="password" type="password" required minLength={register || resetting ? 12 : undefined} maxLength={128} autoComplete={register || resetting ? 'new-password' : 'current-password'} /></label>}
+  return <div className="auth-form">
+    <Pill tone="violet"><LockKeyhole size={13}/>{t('NeuroLearn account')}</Pill>
+    <h1 ref={heading} tabIndex={-1}>{t(title)}</h1>
+    <p className="muted">{t(forgot ? 'We’ll send a link if password reset delivery is available and your account is eligible.' : 'Use your private learning workspace.')}</p>
+    <form className="form-stack" onSubmit={(event) => void submit(event)} onInvalid={() => setInvalid(true)} onChange={() => { setInvalid(false); setError('') }} aria-busy={pending}>
+        {register && <div className="auth-field"><label htmlFor="auth-name">{t('Display name')}</label><div><UserRound size={17} aria-hidden="true"/><input id="auth-name" name="name" required minLength={2} maxLength={40} autoComplete="nickname" /></div></div>}
+        <div className="auth-field"><label htmlFor="auth-email">{t('Email')}</label><div data-mascot-focus="attention"><Mail size={17} aria-hidden="true"/><input id="auth-email" name="email" type="email" placeholder="you@example.com" defaultValue={resetting ? reset.get('email') ?? '' : ''} required maxLength={254} autoComplete="email" /></div></div>
+        {!forgot && <div className="auth-field"><label htmlFor="auth-password">{t(resetting ? 'New password' : 'Password')}</label><div data-mascot-focus="privacy">
+          <LockKeyhole size={17} aria-hidden="true"/>
+          <input id="auth-password" name="password" type={revealed ? 'text' : 'password'} required minLength={register || resetting ? 12 : undefined} maxLength={128} autoComplete={register || resetting ? 'new-password' : 'current-password'} aria-describedby={register || resetting ? 'auth-password-hint' : undefined}/>
+          <Button type="button" size="icon" variant="ghost" aria-label={t(revealed ? 'Hide password' : 'Show password')} aria-controls="auth-password" onClick={() => setRevealed(!revealed)}>{revealed ? <EyeOff size={17}/> : <Eye size={17}/>}</Button>
+        </div>{(register || resetting) && <small id="auth-password-hint">{t('Use at least 12 characters.')}</small>}</div>}
         {error && <ErrorState message={error} />}
-        {message && <p role="status">{message}</p>}
-        <Button type="submit" variant="primary" disabled={pending}>{pending ? 'Working…' : register ? 'Create account' : forgot ? 'Request reset' : resetting ? 'Set new password' : 'Sign in'}</Button>
+        {message && <p className="explanation good" role="status">{message}</p>}
+        <Button type="submit" variant="primary" disabled={pending}>{t(pending ? 'Working…' : register ? 'Create account' : forgot ? 'Request reset' : resetting ? 'Set new password' : 'Sign in')}<ArrowRight size={17}/></Button>
       </form>
-      <div className="actions auth-links">
-        <Link to={register || forgot || resetting ? '/auth/login' : '/auth/register'}>{register || forgot || resetting ? 'Sign in' : 'Create an account'}</Link>
-        {!forgot && !resetting && <Link to="/auth/forgot">Forgot password?</Link>}
+      <div className="auth-links">
+        <Link to={register || forgot || resetting ? '/auth/login' : '/auth/register'}>{t(register || forgot || resetting ? 'Sign in' : 'Create an account')}</Link>
+        {!forgot && !resetting && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
       </div>
-    </section>
-  </main></div>
+    </div>
 }

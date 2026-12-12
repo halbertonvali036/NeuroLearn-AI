@@ -1,93 +1,149 @@
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, Clock3, Code2, Compass, FlaskConical, GraduationCap, Sigma, Sparkles, Target } from 'lucide-react'
+import { Activity, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CircleCheck, Clock3, Flame, Sparkles, Target } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../../app/store'
-import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
-import { displayDay } from '../../domain/learning'
+import Mascot from '../../components/Mascot'
+import { MascotStage } from '../../components/MascotStage'
+import { StudyChart } from '../../components/StudyChart'
+import { SubjectGlyph } from '../../components/SubjectGlyph'
+import { Button, Empty, ErrorState, Panel, Pill, Progress, Skeleton } from '../../components/ui'
+import { day, displayDay } from '../../domain/learning'
 import { learningMetrics } from '../../domain/metrics'
-import { backendMode, http } from '../../services/http'
+import { backendMode, http, type Dashboard } from '../../services/http'
+import { SchedulePreview } from './SchedulePreview'
 
-const subjectIcons = { cs: Code2, math: Sigma, english: BookOpen, physics: FlaskConical }
-const duration = (minutes: number) => minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
-
-export function StudyChart({ series, animate }: { series: ReturnType<typeof learningMetrics>['studySeries']; animate: boolean }) {
-  return <div className="chart" aria-label="Minutes studied each day for the last seven days">
-    <ResponsiveContainer width="100%" height="100%" minWidth={0}><AreaChart data={series} margin={{ top: 8, right: 12, left: -23, bottom: 0 }} accessibilityLayer>
-      <defs><linearGradient id="study-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart)" stopOpacity={0.25} /><stop offset="100%" stopColor="var(--chart)" stopOpacity={0.025} /></linearGradient></defs>
-      <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5" />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tickMargin={10} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickFormatter={(date: string) => displayDay(date, { weekday: 'short' })} />
-      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} />
-      <Tooltip labelFormatter={(value) => displayDay(String(value))} contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 8 }} itemStyle={{ color: 'var(--text)' }} />
-      <Area name="Minutes" type="monotone" dataKey="minutes" stroke="var(--chart)" strokeWidth={2.5} fill="url(#study-fill)" isAnimationActive={animate} />
-    </AreaChart></ResponsiveContainer>
-  </div>
+type OverviewDashboard = Dashboard & {
+  weakConcepts?: { id: string; subjectId: string; name: string; mastery: number }[]
+  recommendations?: { conceptId: string; subjectId: string; name: string; action: string; mastery: number | null }[]
+  goals?: { id: string; title: string; dailyMinutes: number | null; completed: boolean }[]
 }
 
 export default function OverviewPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const workspace = useWorkspace()
   const metrics = learningMetrics(workspace)
+  const location = useLocation()
+  const [celebrating, setCelebrating] = useState(() => location.state?.greeted === true)
+  useEffect(() => {
+    if (!celebrating) return
+    const timer = window.setTimeout(() => setCelebrating(false), 1100)
+    return () => window.clearTimeout(timer)
+  }, [celebrating])
   const server = useQuery({
-    queryKey: ['dashboard', workspace.assessments[0]?.id, workspace.study[0]?.id, workspace.tasks, workspace.concepts],
-    enabled: backendMode, queryFn: http.dashboard,
+    queryKey: ['dashboard', workspace.assessments[0]?.id, workspace.study[0]?.id, workspace.tasks, workspace.concepts, workspace.preferences.timeZone],
+    enabled: backendMode, queryFn: async (): Promise<OverviewDashboard> => http.dashboard(),
   })
-  if (backendMode && server.isPending) return <Skeleton label="Loading dashboard" />
-  if (server.isError) return <ErrorState message="Could not load your dashboard." retry={() => void server.refetch()} />
-  if (server.data) {
-    metrics.weeklyMinutes = server.data.weeklyStudyMinutes
-    metrics.dailyTasks = server.data.dailyTasks
-    metrics.upcoming = server.data.upcomingAssessments
-    metrics.mastered = server.data.masteredConcepts
-  }
-  const firstName = workspace.profile?.name.split(/\s/)[0] ?? 'Alex'
-  const weak = metrics.weak[0]
-  const next = metrics.upcoming[0]
-  const difference = metrics.weeklyMinutes - metrics.previousMinutes
-  const statItems = [
-    { label: t('Subject mastery'), value: server.data ? server.data.mastery === null ? '—' : `${server.data.mastery}%` : `${metrics.mastery}%`, caption: server.data ? `${server.data.assessedConcepts} assessed concepts` : `Across ${metrics.subjects.length} subjects`, icon: Target, tone: 'violet' },
-    { label: t('Study time'), value: duration(metrics.weeklyMinutes), caption: `${difference >= 0 ? '+' : '−'}${Math.abs(difference)} min vs. prior week`, icon: Clock3, tone: 'blue' },
-    { label: t('Concepts mastered'), value: `${metrics.mastered} / ${workspace.concepts.length}`, caption: `Mastery of ${backendMode ? 85 : 75}% or higher`, icon: GraduationCap, tone: 'mastered' },
-    { label: t('Upcoming assessments'), value: String(metrics.upcoming.length).padStart(2, '0'), caption: next ? `Next on ${displayDay(next.date)}` : 'No upcoming deadlines', icon: CalendarDays, tone: 'amber' },
+  const analytics = useQuery({
+    queryKey: ['analytics', workspace.assessments[0]?.id, workspace.study[0]?.id, workspace.preferences.timeZone],
+    enabled: backendMode, queryFn: http.analytics,
+  })
+  if (backendMode && server.isPending) return <Skeleton label={t('Loading dashboard')}/>
+  if (server.isError) return <ErrorState message={t('Could not load your dashboard.')} retry={() => void server.refetch()}/>
+
+  const data = server.data
+  const today = data?.today ?? metrics.studySeries.at(-1)!.date
+  const study = analytics.data?.studyByDay.slice(-7) ?? metrics.studySeries
+  const goal = data?.goals?.find((item) => !item.completed)
+  const tasks = data?.dailyTasks ?? metrics.dailyTasks
+  const finished = tasks.filter((task) => task.done).length
+  const deadlines = data?.upcomingAssessments ?? metrics.upcoming
+  const weekMinutes = data?.weeklyStudyMinutes ?? metrics.weeklyMinutes
+  const timeZone = workspace.preferences.timeZone
+  const localDay = timeZone && new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone })
+  const activeDays = new Set(workspace.study.filter((entry) => entry.minutes > 0)
+    .map(({ at }) => localDay ? localDay.format(new Date(at)) : day(new Date(at))))
+  for (const entry of analytics.data?.studyByDay ?? []) if (entry.minutes > 0) activeDays.add(entry.date)
+  const date = new Date(`${today}T12:00:00`)
+  let streak = 0
+  const start = activeDays.has(today) ? 0 : 1
+  while (activeDays.has(day(date, -(streak + start)))) streak += 1
+  const recommendations = data
+    ? (data.recommendations ?? []).slice(0, 3)
+    : metrics.weak.slice(0, 3).map((item) => ({ conceptId: item.id, subjectId: item.subjectId, name: item.name, action: 'practice', mastery: item.mastery }))
+  const nextTask = tasks.find((task) => !task.done)
+  const nextConcept = recommendations[0]
+  const weak = data?.weakConcepts ?? metrics.weak
+  const resource = nextConcept && workspace.documents.find((doc) => doc.subjectId === nextConcept.subjectId && doc.status === 'ready')
+  const nextPath = nextTask ? `/app/planner?date=${today}` : nextConcept
+    ? `/app/map?subject=${nextConcept.subjectId}&concept=${nextConcept.conceptId}`
+    : workspace.subjects.length ? '/app/exams' : '/app/subjects'
+  const nextName = nextTask?.title ?? nextConcept?.name
+  const profileName = workspace.profile?.name.trim().split(/\s+/)[0] || (backendMode ? '' : 'Alex')
+  const mastery = data ? data.mastery : metrics.mastery
+  const todayMinutes = study.find((item) => item.date === today)?.minutes ?? 0
+  const dailyTarget = goal?.dailyMinutes && goal.dailyMinutes > 0 ? goal.dailyMinutes : undefined
+  const goalProgress = dailyTarget ? Math.min(100, Math.round(100 * todayMinutes / dailyTarget)) : tasks.length ? Math.round(100 * finished / tasks.length) : undefined
+  const dateLabel = new Intl.DateTimeFormat(i18n.language, { weekday: 'long', month: 'long', day: 'numeric' }).format(date)
+  const stats = [
+    { title: t('Subject mastery'), value: mastery === null ? '—' : `${mastery}%`, detail: t('{{count}} concepts mastered', { count: data?.masteredConcepts ?? metrics.mastered }), tone: 'violet', icon: Target },
+    { title: t('Study streak'), value: t('{{count}} days', { count: streak }), detail: t('Consecutive days with study time'), tone: 'amber', icon: Flame },
+    { title: t('Completed tasks'), value: `${finished} / ${tasks.length}`, detail: t('Today’s study plan'), tone: 'mastered', icon: CircleCheck },
+    { title: t('Study time'), value: t('{{count}} min', { count: weekMinutes }), detail: t('Last 7 days'), tone: 'blue', icon: Clock3 },
+    { title: t('Upcoming assessments'), value: deadlines.length, detail: deadlines[0] ? displayDay(deadlines[0].date) : t('No upcoming deadlines'), tone: 'rose', icon: CalendarDays },
+    { title: t('Daily learning goal'), value: goalProgress === undefined ? '—' : `${goalProgress}%`, detail: dailyTarget ? t('{{done}} / {{target}} min today', { done: todayMinutes, target: dailyTarget }) : tasks.length ? t('Today’s planned tasks') : t('No daily goal set'), tone: 'violet', icon: Sparkles },
   ]
-  return <>
-    <PageHeading eyebrow={t('Learning overview')} title={`${t('Welcome back')}, ${firstName}`} description={t('Your learning, at a glance.')} actions={<Button asChild><Link to="/app/planner"><CalendarDays size={16} /> {t('Open study plan')}</Link></Button>} />
+  return <div className="command-center">
+    <header className="dashboard-kicker between"><p className="eyebrow"><span className="status-point"/> {t('Learning overview')}</p><span><CalendarDays size={15}/> {dateLabel}</span></header>
     <section className="dashboard-hero">
-      <div className="hero-copy"><span className="hero-tag"><Sparkles size={14} /> ADAPTIVE LEARNING</span><h2>Small steps. Real progress.</h2><p>Find what needs attention and turn it into your next focused study session.</p><Button variant="primary" asChild><Link to={`/app/exams${workspace.subjects.some((subject) => subject.id === 'cs') ? '?subject=cs' : ''}`}>{t('Start diagnostic')} <ArrowRight size={17} /></Link></Button></div>
-      <svg className="dashboard-art" viewBox="0 0 510 220" fill="none" aria-hidden="true">
-        <defs><pattern id="hero-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a6a2ff" opacity=".23"/></pattern></defs>
-        <path d="M35 0h475v220H35z" fill="url(#hero-dots)"/><circle cx="349" cy="110" r="140" stroke="#7778cc" opacity=".22"/><circle cx="349" cy="110" r="105" stroke="#7778cc" opacity=".3"/><circle cx="349" cy="110" r="70" stroke="#8584e2" opacity=".38"/><circle cx="349" cy="110" r="35" stroke="#8584e2" opacity=".5"/>
-        <path d="M125 160h64l43-86h70l47 36 56-56h53M245 176h64l40-66 66 48h53" stroke="#8f8cff" strokeWidth="1.5" opacity=".8"/>
-        <circle cx="189" cy="160" r="6" fill="#a9a0ff"/><circle cx="232" cy="74" r="8" fill="#302d63" stroke="#a9a0ff" strokeWidth="2"/><circle cx="309" cy="176" r="6" fill="#8175ff"/><circle cx="405" cy="54" r="7" fill="#8175ff"/><circle cx="415" cy="158" r="7" fill="#b8adff"/><circle cx="349" cy="110" r="18" fill="#8073fc" stroke="#ada4ff" strokeWidth="2"/><path d="m342 110 5 5 9-10" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-      </svg>
-    </section>
-    <div className="stat-grid">{statItems.map(({ icon: Icon, ...item }) => <Panel className="stat-card" key={item.label}>
-      <div className="between"><span className={`icon-box tone-${item.tone}`}><Icon size={19} /></span>{Icon === Clock3 && (difference < 0 ? <ArrowDownRight className="muted" size={17} /> : <ArrowUpRight className="muted" size={17} />)}</div>
-      <p>{item.label}</p><strong>{item.value}</strong><small>{item.caption}</small>
-    </Panel>)}</div>
-    <div className="overview-grid">
-      <Panel title={t('Study activity')} subtitle="Time spent learning across your workspace" action={<Pill>{t('Last 7 days')}</Pill>}>
-        <StudyChart series={metrics.studySeries} animate={!workspace.preferences.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches} />
-        <div className="between chart-footer"><span><i /> Study minutes</span><Link to="/app/analytics" className="text-link">{t('View analytics')} <ArrowRight size={15} /></Link></div>
-      </Panel>
-      <Panel title={t('Subject mastery')} subtitle="Current understanding by subject" action={<Button asChild size="small" variant="ghost"><Link to="/app/subjects">{t('View all')} <ArrowRight size={14} /></Link></Button>}>
-        {metrics.subjects.length ? <div className="subject-progress">{metrics.subjects.map((subject) => {
-          const Icon = subjectIcons[subject.id as keyof typeof subjectIcons] ?? BookOpen
-          return <Link key={subject.id} className="subject-progress-item" to={`/app/subjects?subject=${subject.id}`}><span className={`icon-box tone-${subject.color}`}><Icon size={17} /></span><div><div className="between"><strong>{subject.name}</strong><span>{backendMode && !subject.assessed ? 'Not assessed' : `${subject.mastery}%`}</span></div><Progress value={subject.mastery} label={`${subject.name} mastery`} tone={subject.color} /></div></Link>
-        })}</div> : <Empty title="No subjects added yet" />}
-      </Panel>
-      <Panel title={t('Daily study plan')} subtitle={`${metrics.dailyTasks.filter((task) => task.done).length} of ${metrics.dailyTasks.length} tasks completed`} action={<Button asChild size="small" variant="ghost"><Link to="/app/planner">{t('View all')} <ArrowRight size={14} /></Link></Button>}>
-        {metrics.dailyTasks.length ? <div className="rows">{metrics.dailyTasks.map((task) => <div className="row" key={task.id}><div className="row-label">{task.done ? <CheckCircle2 size={19} /> : <span className="open-circle" />}<div><strong>{task.title}</strong><p>{task.minutes} min</p></div></div><Pill tone={task.done ? 'mastered' : undefined}>{task.done ? 'Done' : task.priority}</Pill></div>)}</div> : <Empty title="No tasks today" />}
-      </Panel>
-      <Panel title={t('Needs attention')} subtitle="Concepts to revisit before moving on" action={<Button asChild size="small" variant="ghost"><Link to="/app/map">{t('Open knowledge map')} <ArrowRight size={14} /></Link></Button>}>
-        {metrics.weak.length ? <div className="rows">{metrics.weak.slice(0, 4).map((concept) => <Link className="row" key={concept.id} to={`/app/map?subject=${concept.subjectId}&concept=${concept.id}`}><div><strong>{concept.name}</strong><p>{workspace.subjects.find((subject) => subject.id === concept.subjectId)?.name}</p></div><Pill tone="weak">{concept.mastery}% mastery</Pill></Link>)}</div> : <Empty title="No weak concepts at the moment" />}
-      </Panel>
-      <Panel title={t('Recent activity')}>{metrics.activity.length ? <div className="rows">{metrics.activity.slice(0, 5).map((item) => <div className="row" key={item.id}><div className="row-label"><span className="icon-box tone-violet"><Activity size={16} /></span><div><strong>{item.title}</strong><p>{displayDay(item.at)}</p></div></div><span className="muted">{item.detail}</span></div>)}</div> : <Empty title="No activity logged yet" />}</Panel>
-      <div className="stack">
-        <Panel title={t('Upcoming assessments')}>{metrics.upcoming.length ? <div className="rows">{metrics.upcoming.slice(0, 3).map((task) => <div className="row" key={task.id}><strong>{task.title}</strong><Pill>{displayDay(task.date)}</Pill></div>)}</div> : <Empty title="No upcoming assessments" />}</Panel>
-        {weak && <Panel title={t('Your next step')}><div className="callout"><Compass size={20} /><p>Try a short practice session on <strong>{weak.name}</strong> to strengthen your foundation.</p></div><Button asChild><Link to={`/app/exams?subject=${weak.subjectId}&concept=${weak.id}&mode=practice`}>Practice {weak.name} <ArrowRight size={15} /></Link></Button></Panel>}
+      <div className="hero-copy">
+        <span className="hero-tag"><Sparkles size={14}/> {t('Your learning, at a glance.')}</span>
+        <h1>{t('Welcome back')}{profileName ? `, ${profileName}` : ''}</h1>
+        <p>{goal?.title || workspace.profile?.goal || t('Build understanding one focused session at a time.')}</p>
+        {nextName && <div className="hero-next"><span>{t('Up next')}</span> <strong>{nextName}</strong></div>}
+        <div className="actions">
+          <Button variant="primary" asChild><Link to={nextPath}>{t(nextName ? 'Continue learning' : workspace.subjects.length ? 'Start diagnostic' : 'Add a subject')} <ArrowRight size={17}/></Link></Button>
+          <Link className="text-link hero-text-link" to="/app/planner">{t('Open study plan')} <ArrowUpRight size={15}/></Link>
+        </div>
       </div>
+      <div className="dashboard-mascot"><MascotStage state={celebrating ? 'celebrating' : 'greeting'} paused={workspace.preferences.motion}/></div>
+    </section>
+
+    <div className="metric-grid">{stats.map(({ title, value, detail, tone, icon: Icon }) => <Panel className="metric-tile" key={title}>
+      <span className={`icon-box tone-${tone}`}><Icon size={17}/></span><p>{title}</p><strong>{value}</strong><small>{detail}</small>
+      {Icon === Sparkles && goalProgress !== undefined && <Progress value={goalProgress} label={title} tone={tone}/>}
+    </Panel>)}</div>
+
+    <div className="dashboard-columns">
+      <Panel title={t('Study activity')} subtitle={t('Time spent learning across your workspace')} action={<Pill>{t('Last 7 days')}</Pill>} className="study-panel">
+        {backendMode && analytics.isPending ? <Skeleton label={t('Loading analytics')}/> : analytics.isError
+          ? <ErrorState message={t('Could not load your analytics.')} retry={() => void analytics.refetch()}/>
+          : <StudyChart series={study} animate={!workspace.preferences.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches}/>}
+        <div className="between chart-footer"><span><i/> {t('Study minutes')}</span><Link to="/app/analytics" className="text-link">{t('View analytics')} <ArrowRight size={15}/></Link></div>
+      </Panel>
+      <SchedulePreview today={today} tasks={workspace.tasks}/>
     </div>
-  </>
+
+    <div className="dashboard-columns">
+      <Panel title={t('My Subjects')} subtitle={t('Current understanding by subject')} action={<Link to="/app/subjects" className="text-link">{t('View all')} <ArrowUpRight size={15}/></Link>}>
+        {metrics.subjects.length ? <div className="dashboard-subjects">{metrics.subjects.slice(0, 4).map((subject) =>
+          <Link key={subject.id} className="dashboard-subject" to={`/app/subjects?subject=${subject.id}`}>
+            <div className="between"><SubjectGlyph tone={subject.color}/><ArrowUpRight size={16} className="muted"/></div>
+            <strong>{subject.name}</strong>
+            <small>{subject.assessed ? t('{{count}}% mastery', { count: subject.mastery }) : t('Not assessed')}</small>
+            {subject.assessed > 0 && <Progress value={subject.mastery} label={`${subject.name} · ${t('Subject mastery')}`} tone={subject.color}/>}
+          </Link>
+        )}</div> : <Empty title={t('No subjects added yet')} action={<Button asChild><Link to="/app/subjects">{t('Add a subject')}</Link></Button>}/>}
+      </Panel>
+      <Panel title={t('AI Learning Assistant')} subtitle={t('Recommendations from your knowledge map')} className="assistant-panel"
+        action={<span className="assistant-mascot"><Mascot state="reading" paused={workspace.preferences.motion}/></span>}>
+        {recommendations.length ? <div className="rows">{recommendations.map((item) => <Link className="row" key={item.conceptId} to={`/app/map?subject=${item.subjectId}&concept=${item.conceptId}`}>
+          <div><strong>{item.name}</strong><p>{t(item.action === 'diagnose' ? 'Diagnostic assessment' : item.action === 'reviewPrerequisites' ? 'Review prerequisites' : 'Recommended practice')}</p></div>
+          <Pill tone={item.mastery !== null && item.mastery < 50 ? 'weak' : 'violet'}>{item.mastery === null ? t('Not assessed') : t('{{count}}% mastery', { count: item.mastery })}</Pill>
+        </Link>)}</div> : <Empty title={t('No concepts recommended yet')} description={t('Add concepts or run a diagnostic to find your next step.')}/>}
+        <div className="actions">
+          <Button asChild size="small"><Link to={nextConcept ? `/app/tutor?subject=${nextConcept.subjectId}&concept=${nextConcept.conceptId}${resource ? `&document=${resource.id}` : ''}` : '/app/tutor'}><Sparkles size={15}/> {t('Ask AI Tutor')}</Link></Button>
+          {nextConcept?.action === 'practice' && <Link className="text-link" to={`/app/exams?subject=${nextConcept.subjectId}&concept=${nextConcept.conceptId}&mode=practice`}>{t('Start focused practice')} <ArrowRight size={15}/></Link>}
+          {resource && <Link className="text-link" to={`/app/documents?document=${resource.id}`}><BookOpen size={15}/> {resource.name}</Link>}
+        </div>
+        {weak.length > 0 && <div className="assistant-weak"><h3>{t('Needs attention')}</h3><div className="actions">{weak.slice(0, 3).map((concept) =>
+          <Link className="text-link" to={`/app/map?subject=${concept.subjectId}&concept=${concept.id}`} key={concept.id}>{concept.name} <ArrowUpRight size={13}/></Link>)}</div></div>}
+      </Panel>
+    </div>
+    <div className="dashboard-columns">
+      <Panel title={t('Recent activity')}>{metrics.activity.length ? <div className="rows">{metrics.activity.slice(0, 5).map((item) => <div className="row" key={item.id}><div className="row-label"><span className="icon-box tone-violet"><Activity size={16}/></span><div><strong>{item.title}</strong><p>{displayDay(item.at)}</p></div></div><span className="muted">{item.detail}</span></div>)}</div> : <Empty title={t('No activity logged yet')}/>}</Panel>
+      <Panel title={t('Upcoming assessments')}>{deadlines.length ? <div className="rows">{deadlines.slice(0, 4).map((task) => <Link to={`/app/planner?date=${task.date}`} className="row" key={task.id}><strong>{task.title}</strong><Pill tone="amber">{displayDay(task.date)}</Pill></Link>)}</div> : <Empty title={t('No upcoming deadlines')}/>}</Panel>
+    </div>
+  </div>
 }

@@ -2,6 +2,7 @@ import { Coffee, Pause, Play, RotateCcw, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useApp, useWorkspace } from '../../app/store'
+import Mascot from '../../components/Mascot'
 import { Button, Empty, PageHeading, Panel, Pill } from '../../components/ui'
 import { day, displayDay, newId } from '../../domain/learning'
 
@@ -50,7 +51,7 @@ export default function FocusPage() {
     <PageHeading eyebrow="PROTECT YOUR ATTENTION" title={t('Focus Zone')} description="Make space for one thing at a time, with a short break between study blocks." />
     <div className="split-layout">
       <Panel className="focus-panel" title="Pomodoro timer">
-        <div className="focus-clock"><Pill tone="violet">{clock.phase === 'study' ? <Timer size={15} /> : <Coffee size={15} />} {clock.phase === 'study' ? 'Study block' : 'Break'}</Pill><div role="timer" aria-label={clock.phase === 'study' ? 'Study time remaining' : 'Break time remaining'}>{time}</div><p>{clock.phase === 'study' ? 'Pick a task and give it your full attention.' : 'Step away for a moment, then come back when you’re ready.'}</p><div className="actions"><Button variant="primary" onClick={toggle}>{clock.ends ? <Pause size={18} /> : <Play size={18} />}{clock.ends ? 'Pause' : clock.id ? 'Resume' : clock.phase === 'study' ? 'Start focus' : 'Start break'}</Button><Button onClick={() => setClock(clock.phase === 'study' ? idle(study) : { phase: 'break', remaining: rest * 60 })}><RotateCcw size={16} /> Reset timer</Button></div></div>
+        <div className="focus-clock"><span className="focus-mascot"><Mascot state={clock.phase === 'break' ? 'sleeping' : 'focus'} paused={workspace.preferences.motion}/></span><Pill tone="violet">{clock.phase === 'study' ? <Timer size={15} /> : <Coffee size={15} />} {clock.phase === 'study' ? 'Study block' : 'Break'}</Pill><div role="timer" aria-label={clock.phase === 'study' ? 'Study time remaining' : 'Break time remaining'}>{time}</div><p>{clock.phase === 'study' ? 'Pick a task and give it your full attention.' : 'Step away for a moment, then come back when you’re ready.'}</p><div className="actions"><Button variant="primary" onClick={toggle}>{clock.ends ? <Pause size={18} /> : <Play size={18} />}{clock.ends ? 'Pause' : clock.id ? 'Resume' : clock.phase === 'study' ? 'Start focus' : 'Start break'}</Button><Button onClick={() => setClock(clock.phase === 'study' ? idle(study) : { phase: 'break', remaining: rest * 60 })}><RotateCcw size={16} /> Reset timer</Button></div></div>
       </Panel>
       <div className="stack">
         <Panel title="Timer settings"><div className="form-stack">

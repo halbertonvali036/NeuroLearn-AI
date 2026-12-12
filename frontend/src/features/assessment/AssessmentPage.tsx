@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp, useWorkspace } from '../../app/store'
 import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
+import Mascot from '../../components/Mascot'
 import { completeAssessment, newId, nextQuestion, now, score } from '../../domain/learning'
 import type { Answer, Assessment, AssessmentMode, Difficulty, Question } from '../../domain/models'
 import { assessmentGateway } from '../../services/mock'
@@ -138,8 +139,9 @@ export default function AssessmentPage() {
     <PageHeading eyebrow="ASSESS & ADAPT" title={t('Adaptive Exams')} description={t('Find out what you know and what to work on next.')} />
     {attempt?.finished && result ? <>
       <Panel className="result-panel">
-        <Pill tone="violet">{mode === 'diagnostic' ? 'Diagnostic complete' : 'Practice complete'}</Pill>
-        <h2>{result.score}%</h2><p>{result.answers.filter((answer) => answer.correct).length} of {result.answers.length} correct. Your concept mastery has been updated.</p>
+        <div className="between"><div className="stack compact"><Pill tone="violet">{mode === 'diagnostic' ? 'Diagnostic complete' : 'Practice complete'}</Pill>
+          <h2>{result.score}%</h2><p>{result.answers.filter((answer) => answer.correct).length} of {result.answers.length} correct. Your concept mastery has been updated.</p>
+        </div><span className="result-mascot"><Mascot state="celebrating" paused={workspace.preferences.motion}/></span></div>
         <div className="actions">
           <Button asChild variant="primary"><Link to={`/app/map?subject=${subjectId}${insights[0] ? `&concept=${insights[0].id}` : ''}`}><Map size={17} /> View Knowledge Map</Link></Button>
           <Button asChild><Link to="/app/planner">Open Study Planner</Link></Button>

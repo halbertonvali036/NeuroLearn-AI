@@ -3,8 +3,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { ThemeToggle } from '../../app/Shell'
+import { usePublicAppearance } from '../../app/preferences'
 import { useWorkspace } from '../../app/store'
 import { Brand } from '../../components/Brand'
+import { MascotStage } from '../../components/MascotStage'
 import { Button, Pill, Progress } from '../../components/ui'
 import { learningMetrics } from '../../domain/metrics'
 import { createFixture } from '../../data/fixtures'
@@ -55,19 +57,22 @@ function ArrowUp() { return <ArrowRight size={14} className="diagonal-arrow" /> 
 
 export default function LandingPage() {
   const { t } = useTranslation()
+  const workspace = useWorkspace()
+  const publicAppearance = usePublicAppearance((state) => state.preferences)
+  const paused = backendMode ? publicAppearance.motion : workspace.preferences.motion
   return <div className="public-shell landing">
     <a className="skip-link" href="#landing-content">{t('Skip to content')}</a>
-    <header className="public-header"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#workflow">How it works</a><a href="#features">Features</a><a href="#accessibility">Accessibility</a></nav><div className="actions"><ThemeToggle /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to={backendMode ? '/auth/register' : '/app'}>{backendMode ? 'Create account' : t('Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
+    <header className="public-header"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#workflow">How it works</a><a href="#features">Features</a><a href="#accessibility">{t('Accessibility')}</a></nav><div className="actions"><ThemeToggle publicPage /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to={backendMode ? '/auth/register' : '/app'}>{t(backendMode ? 'Create account' : 'Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
     <main id="landing-content" tabIndex={-1}>
       <section className="landing-hero">
         <div className="landing-grid" aria-hidden="true" />
-        <div className="landing-intro">
+        <div className="landing-display"><div className="landing-intro">
           <Pill tone="violet"><Sparkles size={15} /> BUILT FOR RYZE HACKS 2026</Pill>
-          <h1>Know what to study <em>next.</em></h1>
-          <p>Turn class notes, practice and a busy schedule into a learning plan that shows where to focus and what you’ve improved.</p>
+          <h1>{t('Know what to study')} <em>{t('next.')}</em></h1>
+          <p>{t('Turn class notes, practice and a busy schedule into a learning plan that shows where to focus and what you’ve improved.')}</p>
           <div className="actions"><Button variant="primary" asChild><Link to="/app">Explore the workspace <ArrowRight size={18} /></Link></Button><Button asChild><a href="#product-preview">See the product <ArrowDown size={17} /></a></Button></div>
           <small>{backendMode ? 'Fictional preview below. An account is required to save your progress.' : 'Interactive demo with fictional data. No account required.'}</small>
-        </div>
+        </div><MascotStage state="reading" paused={paused}/></div>
         <Preview />
       </section>
       <section className="landing-section" id="workflow">
@@ -78,7 +83,7 @@ export default function LandingPage() {
         <div className="section-intro"><p className="eyebrow">THE LEARNING WORKSPACE</p><h2>One place for the work between classes.</h2></div>
         <div className="feature-grid">
           <article className="panel"><span className="icon-box tone-violet"><Map size={22} /></span><h3>See your knowledge gaps</h3><p>Explore prerequisites and mastery. Complete a diagnostic to see your map change.</p><Link to="/app/map" className="text-link">Explore Knowledge Map <ArrowRight size={16} /></Link></article>
-          <article className="panel"><span className="icon-box tone-blue"><MessageSquare size={22} /></span><h3>Get a hint when you’re stuck</h3><p>{backendMode ? 'Private document extraction is available. AI tutoring is planned for a later phase.' : 'Choose how much help you want. The demo tutor uses preset responses with concept or document context.'}</p><Link to={backendMode ? '/app/documents' : '/app/tutor'} className="text-link">{backendMode ? 'Open Smart Documents' : 'Try the demo tutor'} <ArrowRight size={16} /></Link></article>
+          <article className="panel"><span className="icon-box tone-blue"><MessageSquare size={22} /></span><h3>Get a hint when you’re stuck</h3><p>{backendMode ? 'Use your concepts and supported documents as context when a workspace AI provider is configured.' : 'Choose how much help you want. The demo tutor uses preset responses with concept or document context.'}</p><Link to="/app/tutor" className="text-link">{t(backendMode ? 'AI Tutor' : 'Try the demo tutor')} <ArrowRight size={16} /></Link></article>
           <article className="panel"><span className="icon-box tone-mastered"><BookOpen size={22} /></span><h3>Put study time to work</h3><p>Schedule practice for weaker concepts, review flashcards and log focus sessions.</p><Link to="/app/planner" className="text-link">Open Study Planner <ArrowRight size={16} /></Link></article>
         </div>
       </section>

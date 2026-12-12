@@ -2,12 +2,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp } from '../../app/store'
+import Mascot from '../../components/Mascot'
 import { Button, Empty, ErrorState, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
 import { displayDay } from '../../domain/learning'
 import { http, type FocusStatus } from '../../services/http'
 
 export default function RealFocusPage() {
   const { t } = useTranslation()
+  const paused = useApp((state) => state.workspace.preferences.motion)
   const [minutes, setMinutes] = useState(25)
   const [energy, setEnergy] = useState('')
   const [now, setNow] = useState(Date.now)
@@ -35,7 +37,7 @@ export default function RealFocusPage() {
   return <>
     <PageHeading eyebrow="PROTECT YOUR ATTENTION" title={t('Focus Zone')} description="Work in focused study blocks and take a short break when you finish." />
     <div className="split-layout"><Panel title="Pomodoro timer" className="focus-panel">
-      <div className="focus-clock"><Pill tone="violet">{active?.status === 'paused' ? 'Paused' : breakEnd ? 'Break' : 'Study block'}</Pill>
+      <div className="focus-clock"><span className="focus-mascot"><Mascot state={breakEnd ? 'sleeping' : 'focus'} paused={paused}/></span><Pill tone="violet">{active?.status === 'paused' ? 'Paused' : breakEnd ? 'Break' : 'Study block'}</Pill>
         <div role="timer" aria-label="Time remaining">{time}</div>
         <div className="actions">
           {active ? <>
