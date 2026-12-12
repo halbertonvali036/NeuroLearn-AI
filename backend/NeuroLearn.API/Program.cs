@@ -55,6 +55,7 @@ if (builder.Configuration["Auth:KeyRingPath"] is { Length: > 0 } path)
 builder.Services.AddAccessTokens(builder.Configuration);
 builder.Services.AddAuthorizationBuilder().AddPolicy("classroomTeacher", policy => policy.RequireRole("Teacher"));
 builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Configuration.GetSection("Files"));
+builder.Services.Configure<OcrOptions>(builder.Configuration.GetSection("Documents:Ocr"));
 builder.Services.Configure<ResetEmailOptions>(builder.Configuration.GetSection("ResetEmail"));
 builder.Services.AddOptions<AiProviderOptions>().BindConfiguration("AI")
     .Validate(options => options.TimeoutSeconds is >= 5 and <= 120 && options.MaxRetries is >= 0 and <= 3,

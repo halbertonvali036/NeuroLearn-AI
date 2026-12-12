@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -236,32 +237,49 @@ public sealed class UnsupportedDocument(string code) : Exception(code)
     public string Code { get; } = code;
 }
 
-public sealed class DocumentTextExtractor : IDocumentTextExtractor
+/// <summary>
+/// OCR is an optional, bounded fallback for pages PdfPig finds no real text on - never the primary path, and
+/// disableable in production without a redeploy (<see cref="Enabled"/> via <c>Documents__Ocr__Enabled</c>) if it
+/// proves too resource-heavy on a modest container. <see cref="Language"/> combines Tesseract language codes with
+/// <c>+</c>; Azerbaijani ("aze") trained data is real but confirmed lower-confidence than English/Turkish for
+/// Latin-script text (a cited real-world account found it misdetected as Turkish) - included by default anyway
+/// since the student may need it, but never represented as equally reliable in status/error text.
+/// </summary>
+public sealed class OcrOptions
 {
+    public bool Enabled { get; set; } = true;
+    /// <summary>Hard cap on how many image-only pages one document may ask OCR to process - exceeding this fails
+    /// the document explicitly ("ocr_page_limit") rather than attempting an unbounded, resource-risky job.</summary>
+    public int MaxPages { get; set; } = 20;
+    /// <summary>Wall-clock budget for the whole OCR pass on one document (not the fast PdfPig text-layer path,
+    /// which keeps its own existing 45s budget in DocumentWorker). Research: ~1-3s/page for clean Latin-script
+    /// text at 150-300 DPI: 20 pages x 3s ~= 1 minute of actual OCR, so 240s leaves generous headroom for
+    /// rasterization and a slow/complex page without risking a runaway job.</summary>
+    public int TimeoutSeconds { get; set; } = 240;
+    public string Language { get; set; } = "eng+tur+aze";
+    public string TesseractBinary { get; set; } = "tesseract";
+    public string PdftoppmBinary { get; set; } = "pdftoppm";
+}
+
+public sealed class DocumentTextExtractor(IOptions<OcrOptions> ocrOptions, ILogger<DocumentTextExtractor> logger) : IDocumentTextExtractor
+{
+    private const int MaxText = 300_000;
+    private const int MaxSection = 16_000;
+
     public async Task<IReadOnlyList<ExtractedSection>> ExtractAsync(Stream content, string contentType, CancellationToken ct)
     {
-        const int maxText = 300_000;
-        const int maxSection = 16_000;
         var sections = new List<ExtractedSection>();
         var total = 0;
         if (contentType == "text/plain")
         {
             using var reader = new StreamReader(content, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            var buffer = new char[maxSection];
+            var buffer = new char[MaxSection];
             int length;
             while ((length = await reader.ReadBlockAsync(buffer.AsMemory(), ct)) > 0) Add(new string(buffer, 0, length));
         }
         else
         {
-            using var document = PdfDocument.Open(content);
-            if (document.NumberOfPages > 120) throw new UnsupportedDocument("page_limit");
-            foreach (var page in document.GetPages())
-            {
-                ct.ThrowIfCancellationRequested();
-                var text = ContentOrderTextExtractor.GetText(page);
-                for (var start = 0; start < text.Length; start += maxSection)
-                    Add(text.Substring(start, Math.Min(maxSection, text.Length - start)));
-            }
+            await ExtractPdfAsync(content, ct, Add);
         }
         if (sections.Count == 0) throw new UnsupportedDocument("no_extractable_text");
         return sections;
@@ -269,10 +287,99 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         void Add(string text)
         {
             total += text.Length;
-            if (total > maxText) throw new UnsupportedDocument("text_limit");
+            if (total > MaxText) throw new UnsupportedDocument("text_limit");
             text = text.Trim().TrimStart('\uFEFF').Replace("\0", "");
             if (!string.IsNullOrWhiteSpace(text)) sections.Add(new(sections.Count + 1, text));
         }
+    }
+
+    /// <summary>
+    /// Per-page, not per-document: a page with a real text layer is used as-is (fast, no OCR); a page whose
+    /// PdfPig-extracted text is near-empty is treated as scanned/image-only and queued for OCR. A document can be
+    /// genuinely mixed - some pages text, some scanned - and this preserves correct page ordering across both
+    /// sources rather than treating OCR as all-or-nothing for the whole document.
+    /// </summary>
+    private async Task ExtractPdfAsync(Stream content, CancellationToken ct, Action<string> add)
+    {
+        byte[] bytes;
+        using (var memory = new MemoryStream()) { await content.CopyToAsync(memory, ct); bytes = memory.ToArray(); }
+
+        int pageCount;
+        var pageTexts = new Dictionary<int, string>();
+        var ocrPages = new List<int>();
+        using (var document = PdfDocument.Open(bytes))
+        {
+            pageCount = document.NumberOfPages;
+            if (pageCount > 120) throw new UnsupportedDocument("page_limit");
+            foreach (var page in document.GetPages())
+            {
+                ct.ThrowIfCancellationRequested();
+                var text = ContentOrderTextExtractor.GetText(page).Trim();
+                if (text.Length < 20) ocrPages.Add(page.Number);
+                else pageTexts[page.Number] = text;
+            }
+        }
+
+        if (ocrPages.Count > 0 && ocrOptions.Value.Enabled)
+        {
+            if (ocrPages.Count > ocrOptions.Value.MaxPages) throw new UnsupportedDocument("ocr_page_limit");
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(ocrOptions.Value.TimeoutSeconds));
+            try { await RunOcrAsync(bytes, ocrPages, pageTexts, deadline.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new UnsupportedDocument("ocr_timeout"); }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                logger.LogWarning("OCR tool could not be started ({Message}); scanned pages left unrecognized.", error.Message);
+                throw new UnsupportedDocument("ocr_unavailable");
+            }
+        }
+
+        for (var number = 1; number <= pageCount; number++)
+            if (pageTexts.TryGetValue(number, out var text))
+                for (var start = 0; start < text.Length; start += MaxSection)
+                    add(text.Substring(start, Math.Min(MaxSection, text.Length - start)));
+    }
+
+    /// <summary>One page at a time, never in parallel - bounds peak memory for the rasterized image + OCR engine
+    /// state, and DocumentWorker already only processes one claimed document at a time project-wide regardless.</summary>
+    private async Task RunOcrAsync(byte[] pdfBytes, List<int> pageNumbers, Dictionary<int, string> pageTexts, CancellationToken ct)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "neurolearn-ocr", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var pdfPath = Path.Combine(tempDir, "source.pdf");
+            await File.WriteAllBytesAsync(pdfPath, pdfBytes, ct);
+            foreach (var pageNumber in pageNumbers)
+            {
+                ct.ThrowIfCancellationRequested();
+                var imagePrefix = Path.Combine(tempDir, $"page-{pageNumber}");
+                await RunProcessAsync(ocrOptions.Value.PdftoppmBinary,
+                    ["-f", pageNumber.ToString(), "-l", pageNumber.ToString(), "-r", "300", "-png", pdfPath, imagePrefix], ct);
+                var imagePath = Directory.EnumerateFiles(tempDir, Path.GetFileName(imagePrefix) + "*.png").FirstOrDefault();
+                if (imagePath is null) { logger.LogWarning("OCR rasterization produced no image for page {Page}.", pageNumber); continue; }
+                var textOutBase = Path.Combine(tempDir, $"text-{pageNumber}");
+                await RunProcessAsync(ocrOptions.Value.TesseractBinary, [imagePath, textOutBase, "-l", ocrOptions.Value.Language], ct);
+                var textPath = textOutBase + ".txt";
+                if (!File.Exists(textPath)) { logger.LogWarning("OCR produced no text file for page {Page}.", pageNumber); continue; }
+                var recognized = (await File.ReadAllTextAsync(textPath, ct)).Trim();
+                if (recognized.Length > 0) pageTexts[pageNumber] = recognized;
+            }
+        }
+        finally { try { Directory.Delete(tempDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>Exit code is the success signal, not stderr content - Tesseract can write a non-fatal warning to
+    /// stderr (e.g. a language variant it can't find) while still exiting 0 with correct output on the languages
+    /// that did load; treating any stderr text as failure would wrongly reject working OCR output.</summary>
+    private static async Task RunProcessAsync(string fileName, IEnumerable<string> arguments, CancellationToken ct)
+    {
+        var startInfo = new ProcessStartInfo(fileName) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var arg in arguments) startInfo.ArgumentList.Add(arg);
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Could not start {fileName}.");
+        var stderr = await process.StandardError.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        if (process.ExitCode != 0) throw new InvalidOperationException($"{fileName} exited {process.ExitCode}: {stderr}");
     }
 }
 
@@ -336,8 +443,12 @@ public sealed class DocumentWorker(IServiceScopeFactory scopes, ILogger<Document
         string? errorCode = null;
         try
         {
+            // Bounded by the fast text-layer path (45s) OR the slower OCR path, whichever this document actually
+            // needs - the extractor itself applies a tighter, OCR-specific deadline internally and reports
+            // "ocr_timeout" if that one fires first; this outer bound (with a margin) is the absolute backstop.
+            var ocrSeconds = scope.ServiceProvider.GetRequiredService<IOptions<OcrOptions>>().Value.TimeoutSeconds;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(45));
+            deadline.CancelAfter(TimeSpan.FromSeconds(Math.Max(45, ocrSeconds + 30)));
             await using var input = scope.ServiceProvider.GetRequiredService<IPrivateFiles>().Open(Guid.Parse(key));
             sections = await scope.ServiceProvider.GetRequiredService<IDocumentTextExtractor>().ExtractAsync(input, type, deadline.Token);
         }
