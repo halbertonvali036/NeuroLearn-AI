@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, MessageSquare, Pencil, Plus, Send, Square, Trash2 } from 'lucide-react'
+import { BookOpen, Bot, MessageSquare, Pencil, Plus, Send, Square, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import Markdown from 'react-markdown'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useWorkspace } from '../../app/store'
 import { Button, ErrorState, PageHeading, Panel, Pill, Skeleton } from '../../components/ui'
-import { HttpProblem, http, streamTutorTurn } from '../../services/http'
+import { HttpProblem, http, streamTutorTurn, type TutorCitationDto } from '../../services/http'
 
-type LiveTurn = { userText: string; streamingText: string; status: 'streaming' | 'stopped' | 'error'; errorMessage?: string }
+type LiveTurn = {
+  userText: string; streamingText: string; status: 'streaming' | 'stopped' | 'error'; errorMessage?: string
+  citations?: TutorCitationDto[]
+}
 
 export default function RealTutorPage() {
   const { t } = useTranslation()
@@ -90,7 +93,12 @@ export default function RealTutorPage() {
         { message: text.trim(), conversationId: convId, conceptId: conceptId || undefined, documentId: document ? documentId : undefined },
         controller.signal,
       )) {
-        setLive((current) => current ? { ...current, streamingText: current.streamingText + frame.deltaText } : current)
+        // The one trailing frame carrying citations has empty deltaText - append text for ordinary frames,
+        // attach citations when they arrive instead (resolved by a parallel call on the backend, so this frame
+        // can land noticeably after the visible text already finished).
+        setLive((current) => current
+          ? frame.citations?.length ? { ...current, citations: frame.citations } : { ...current, streamingText: current.streamingText + frame.deltaText }
+          : current)
       }
       setLive(undefined)
       // For a brand-new conversation, `messages` here is still bound to the stale (empty) conversationId from
@@ -159,6 +167,12 @@ export default function RealTutorPage() {
               {live.status === 'error'
                 ? <ErrorState message={live.errorMessage ?? 'The AI tutor is temporarily unavailable.'} retry={retry} />
                 : <div className="markdown"><Markdown>{live.streamingText}</Markdown>{live.status === 'streaming' && <span className="muted"> …</span>}{live.status === 'stopped' && <p className="muted">Generation stopped.</p>}</div>}
+              {live.citations?.map((citation) => {
+                const sourceDoc = workspace.documents.find((doc) => doc.id === citation.documentId)
+                return <Link key={citation.chunkId} className="citation" to={`/app/documents?document=${citation.documentId}`}>
+                  <BookOpen size={15} /><span>{sourceDoc?.name ?? 'Source document'} · {citation.quote}</span>
+                </Link>
+              })}
             </div></div>
           </article>}
         </div>

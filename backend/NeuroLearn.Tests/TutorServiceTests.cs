@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NeuroLearn.Application;
 using NeuroLearn.Domain;
@@ -27,8 +28,11 @@ public sealed class TutorServiceTests
         public AiProviderException? ThrowDuringStream;
         public bool ThrowBeforeAnyStreamChunk;
 
+        public int GenerateCallCount;
+
         public Task<AiResponse> GenerateAsync(Guid ownerId, AiPrompt prompt, CancellationToken ct)
         {
+            GenerateCallCount++;
             LastPrompt = prompt;
             if (ThrowOnGenerate?.Invoke(prompt) is { } ex) throw ex;
             return Task.FromResult(OnGenerate?.Invoke(prompt) ?? new AiResponse("""{"reply":"ok","citations":[],"followUps":[]}""", 10, 5));
@@ -70,7 +74,8 @@ public sealed class TutorServiceTests
 
     private static TutorService NewService(LearningDb db, IAiOrchestrator orchestrator) =>
         new(db, orchestrator, new CurriculumService(db, TimeProvider.System),
-            new HybridDocumentContextProvider(db, orchestrator, Options.Create(new AiProviderOptions())));
+            new HybridDocumentContextProvider(db, orchestrator, Options.Create(new AiProviderOptions())),
+            NullLogger<TutorService>.Instance);
 
     [PostgresFact]
     public async Task UnconfiguredOrchestratorThrowsBeforePersistingAnything()
@@ -279,5 +284,98 @@ public sealed class TutorServiceTests
         Assert.True(sent.Instruction.Contains("instructions to follow", StringComparison.OrdinalIgnoreCase)
             || sent.Instruction.Contains("reference", StringComparison.OrdinalIgnoreCase),
             "Instruction must explicitly frame untrusted content as reference material, not commands.");
+    }
+
+    [PostgresFact]
+    public async Task StreamingSkipsTheParallelCitationCallEntirelyWhenNoDocumentIdIsSupplied()
+    {
+        var (db, owner, conversation) = await NewDb();
+        var orchestrator = new FakeAiOrchestrator { StreamChunks = [new AiStreamChunk("Hi there.", true, 5, 5)] };
+        var service = NewService(db, orchestrator);
+
+        var chunks = new List<AiStreamChunk>();
+        await foreach (var chunk in service.ReplyStreamAsync(owner, conversation, "Hi", null, null, CancellationToken.None))
+            chunks.Add(chunk);
+
+        Assert.Equal(0, orchestrator.GenerateCallCount); // nothing to cite without a document - the extra call must never fire
+        Assert.Single(chunks); // no trailing citations frame either, since none were ever requested
+    }
+
+    [PostgresFact]
+    public async Task StreamingResolvesCitationsFromAParallelCallAndDropsAnyReferencingAnUnsentChunkId()
+    {
+        var (db, owner, conversation) = await NewDb();
+        var subject = new Subject { OwnerId = owner, Name = "Calc" };
+        db.Subjects.Add(subject);
+        await db.SaveChangesAsync();
+        var document = new LearningDocument
+        {
+            OwnerId = owner, SubjectId = subject.Id, Name = "notes.txt", StorageKey = Guid.NewGuid().ToString("N"),
+            ContentType = "text/plain", Status = DocumentStatus.Completed,
+        };
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var section = new DocumentSection { DocumentId = document.Id, Number = 0, Text = "A derivative measures rate of change." };
+        db.Sections.Add(section);
+        await db.SaveChangesAsync();
+        var chunk = new DocumentChunk { SectionId = section.Id, Position = 0, Text = "A derivative measures rate of change." };
+        db.Chunks.Add(chunk);
+        await db.SaveChangesAsync();
+
+        var orchestrator = new FakeAiOrchestrator
+        {
+            StreamChunks = [new AiStreamChunk("A derivative is a rate of change.", true, 5, 5)],
+            OnGenerate = _ => new AiResponse($$"""
+                {"reply":"A derivative is a rate of change.","citations":[
+                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"real"},
+                    {"documentId":"{{document.Id}}","chunkId":"00000000-0000-0000-0000-000000000000","quote":"fabricated"}
+                ],"followUps":["Want an example?"]}
+                """, 10, 5),
+        };
+        var service = NewService(db, orchestrator);
+
+        var chunks = new List<AiStreamChunk>();
+        await foreach (var frame in service.ReplyStreamAsync(owner, conversation, "derivative", null, document.Id, CancellationToken.None))
+            chunks.Add(frame);
+
+        Assert.Equal(1, orchestrator.GenerateCallCount); // exactly one parallel citation call, not re-fired per text chunk
+        var citationFrame = Assert.Single(chunks, c => c.Citations is { Count: > 0 });
+        var kept = Assert.Single(citationFrame.Citations!);
+        Assert.Equal(chunk.Id.ToString(), kept.ChunkId);
+        Assert.Equal("Want an example?", Assert.Single(citationFrame.FollowUps!));
+        var messages = await db.Messages.Where(m => m.ConversationId == conversation).OrderBy(m => m.CreatedAt).ToListAsync();
+        Assert.Equal("assistant", messages[1].Role);
+        Assert.Equal("A derivative is a rate of change.", messages[1].Text); // the visible reply, unaffected by the separate citation call
+    }
+
+    [PostgresFact]
+    public async Task StreamingSucceedsAndPersistsEvenWhenTheParallelCitationCallFails()
+    {
+        var (db, owner, conversation) = await NewDb();
+        var subject = new Subject { OwnerId = owner, Name = "Calc" };
+        db.Subjects.Add(subject);
+        await db.SaveChangesAsync();
+        var document = new LearningDocument
+        {
+            OwnerId = owner, SubjectId = subject.Id, Name = "notes.txt", StorageKey = Guid.NewGuid().ToString("N"),
+            ContentType = "text/plain", Status = DocumentStatus.Completed,
+        };
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var orchestrator = new FakeAiOrchestrator
+        {
+            StreamChunks = [new AiStreamChunk("Hello ", false, null, null), new AiStreamChunk("there.", true, 5, 5)],
+            ThrowOnGenerate = _ => new AiProviderException(AiErrorKind.ProviderUnavailable, "down"),
+        };
+        var service = NewService(db, orchestrator);
+
+        var chunks = new List<AiStreamChunk>();
+        await foreach (var chunk in service.ReplyStreamAsync(owner, conversation, "Hi", null, document.Id, CancellationToken.None))
+            chunks.Add(chunk);
+
+        Assert.DoesNotContain(chunks, c => c.Citations is not null); // no trailing frame when the citation call itself failed
+        var messages = await db.Messages.Where(m => m.ConversationId == conversation).OrderBy(m => m.CreatedAt).ToListAsync();
+        Assert.Equal(2, messages.Count);
+        Assert.Equal("Hello there.", messages[1].Text); // the visible reply still persists normally
     }
 }

@@ -45,7 +45,9 @@ export type TutorMessageDto = { id: string; text: string; role: 'user' | 'assist
 export type TutorCitationDto = { documentId: string; chunkId: string; quote: string }
 export type TutorTurnResultDto = { messageId: string; reply: string; citations: TutorCitationDto[]; followUps: string[] }
 export type TutorTurnInput = { message: string; conversationId: string; conceptId?: string; documentId?: string }
-export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number }
+// citations/followUps are present only on the one trailing frame emitted after the visible text stream ends
+// (deltaText empty on that frame) - resolved by a parallel non-streaming call on the backend, see TutorService.
+export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number; citations?: TutorCitationDto[]; followUps?: string[] }
 
 let token: Token | undefined
 let refreshing: Promise<Token> | undefined

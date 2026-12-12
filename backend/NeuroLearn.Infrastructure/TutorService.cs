@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NeuroLearn.Application;
 using NeuroLearn.Domain;
 
@@ -16,7 +17,7 @@ namespace NeuroLearn.Infrastructure;
 /// never leaves a fabricated answer in the transcript.
 /// </summary>
 public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, CurriculumService curriculum,
-    IDocumentContextProvider documents) : ITutorService
+    IDocumentContextProvider documents, ILogger<TutorService> logger) : ITutorService
 {
     private const int ContextCharBudget = 6000;
     private const int MaxDocumentChunks = 5;
@@ -32,10 +33,7 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
         catch (AiProviderException ex) { throw Translate(ex); }
 
         var parsed = ParseTurn(response.Json);
-        // Code-enforced guarantee, not just a prompt instruction: a citation is only trusted if its chunkId matches
-        // a source actually sent to the model for this call. Anything else is a hallucinated citation and is dropped.
-        var sentChunkIds = prompt.UntrustedSources.Select(s => s.Id.ToString()).ToHashSet();
-        var verifiedCitations = parsed.Citations.Where(c => sentChunkIds.Contains(c.ChunkId)).ToArray();
+        var verifiedCitations = VerifiedCitations(parsed.Citations, prompt);
         var assistantMessage = await PersistMessage(conversationId, "assistant", parsed.Reply, conceptId, documentId, ct);
         return new TutorTurnResult(assistantMessage.Id, parsed.Reply, verifiedCitations, parsed.FollowUps);
     }
@@ -45,10 +43,22 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
     {
         EnsureConfigured();
         await PersistMessage(conversationId, "user", message, conceptId, documentId, ct);
-        // Streaming never requests the TutorTurn JSON schema: Gemini's stream emits raw text deltas of whatever
-        // it's producing, so structured output would stream out as fragments of broken JSON instead of readable
-        // prose. Citations/follow-ups are only available on the non-streaming turn for this reason.
+        // Streaming never requests the TutorTurn JSON schema directly: Gemini's stream emits raw text deltas of
+        // whatever it's producing, so requesting structured output on the stream itself would come out as
+        // fragments of broken JSON instead of readable prose. Citations are instead resolved by a second,
+        // parallel non-streaming call below using the exact same prompt/context, differing only in SchemaName -
+        // started now so it has the whole visible-typing duration to resolve before it's actually needed.
         var prompt = await BuildPrompt(ownerId, message, conceptId, documentId, "", ct);
+        // Started, not awaited: kicked off now so it has the whole visible-typing duration to resolve before it's
+        // actually needed. Guarded here too, not just at the later await - IAiOrchestrator's contract doesn't
+        // promise GenerateAsync never faults synchronously before returning a Task, so this call-site itself must
+        // not be allowed to throw and take down the visible stream before it even starts.
+        Task<AiResponse>? citationTask = null;
+        if (documentId is not null)
+        {
+            try { citationTask = orchestrator.GenerateAsync(ownerId, prompt with { SchemaName = "TutorTurn" }, ct); }
+            catch (AiProviderException ex) { logger.LogWarning("Parallel citation call failed to start ({Kind}); turn will complete without citations.", ex.Kind); }
+        }
 
         var buffer = new StringBuilder();
         var enumerator = orchestrator.StreamAsync(ownerId, prompt, ct).GetAsyncEnumerator(ct);
@@ -68,8 +78,45 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
         }
         finally { await enumerator.DisposeAsync(); }
 
-        if (buffer.Length > 0)
-            await PersistMessage(conversationId, "assistant", buffer.ToString(), conceptId, documentId, ct);
+        if (buffer.Length == 0) yield break;
+        await PersistMessage(conversationId, "assistant", buffer.ToString(), conceptId, documentId, ct);
+
+        if (citationTask is null) yield break;
+        IReadOnlyList<TutorCitation> citations = [];
+        IReadOnlyList<string> followUps = [];
+        try
+        {
+            // Bounded beyond the orchestrator's own per-call timeout/retry/fallback budget: this is purely a
+            // safety margin on the *extra* wait after the visible reply already finished and was already
+            // persisted - a slow citation call must never hang the trailing SSE event indefinitely.
+            var finished = await Task.WhenAny(citationTask, Task.Delay(TimeSpan.FromSeconds(12), ct));
+            if (finished == citationTask)
+            {
+                var parsed = ParseTurn((await citationTask).Json);
+                citations = VerifiedCitations(parsed.Citations, prompt);
+                followUps = parsed.FollowUps;
+            }
+        }
+        catch (AiProviderException ex)
+        {
+            // Best-effort, matching this codebase's existing per-chunk failure style (see DocumentEmbeddingWorker):
+            // the visible reply already succeeded and was already persisted above - citations simply don't show
+            // up for this turn, nothing here can retroactively fail an already-completed turn.
+            logger.LogWarning("Streaming citation call failed ({Kind}); turn completed without citations.", ex.Kind);
+        }
+        if (citations.Count > 0 || followUps.Count > 0)
+            yield return new AiStreamChunk("", true, null, null, citations, followUps);
+    }
+
+    /// <summary>
+    /// Code-enforced guarantee, not just a prompt instruction: a citation is only trusted if its chunkId matches
+    /// a source actually sent to the model for this exact call. Anything else is a hallucinated citation and is
+    /// dropped. Shared by both the non-streaming turn and the streaming turn's parallel citation call.
+    /// </summary>
+    private static IReadOnlyList<TutorCitation> VerifiedCitations(IReadOnlyList<TutorCitation> citations, AiPrompt prompt)
+    {
+        var sentChunkIds = prompt.UntrustedSources.Select(s => s.Id.ToString()).ToHashSet();
+        return citations.Where(c => sentChunkIds.Contains(c.ChunkId)).ToArray();
     }
 
     private void EnsureConfigured()

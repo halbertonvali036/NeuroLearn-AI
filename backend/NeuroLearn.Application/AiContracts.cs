@@ -32,7 +32,13 @@ public sealed class AiProviderException(AiErrorKind kind, string message, Except
     public AiErrorKind Kind { get; } = kind;
 }
 
-public record AiStreamChunk(string DeltaText, bool IsFinal, int? InputTokens, int? OutputTokens);
+/// <summary>
+/// <see cref="Citations"/>/<see cref="FollowUps"/> are null on every ordinary text-delta chunk. A tutor turn may
+/// yield one extra trailing chunk after the real provider stream ends - empty <see cref="DeltaText"/>, these two
+/// populated - carrying citations resolved by a parallel non-streaming call (see <c>TutorService.ReplyStreamAsync</c>).
+/// </summary>
+public record AiStreamChunk(string DeltaText, bool IsFinal, int? InputTokens, int? OutputTokens,
+    IReadOnlyList<TutorCitation>? Citations = null, IReadOnlyList<string>? FollowUps = null);
 
 /// <summary>
 /// Registry of structured-output JSON schemas, keyed by <see cref="AiPrompt.SchemaName"/>. Schemas are stored in
