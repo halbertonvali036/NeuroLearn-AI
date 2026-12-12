@@ -574,6 +574,10 @@ public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger
                 orderby chunk.CreatedAt
                 select chunk).Take(BatchSize).ToListAsync(ct);
 
+            // Checked once per claimed batch (cached per connection string by PgvectorSupport) rather than per
+            // chunk - the answer cannot change mid-batch.
+            var pgvectorAvailable = await PgvectorSupport.IsAvailableAsync(db, ct);
+
             foreach (var chunk in batch)
             {
                 try
@@ -582,6 +586,25 @@ public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger
                     chunk.Embedding = vector;
                     chunk.EmbeddingModel = optionsValue.EmbeddingModel ?? "gemini-embedding-001";
                     madeProgress = true;
+                    // The column is a fixed vector(768) (see AddPgvectorEmbeddingColumn / GeminiProvider.EmbeddingDimensions)
+                    // - defensively skip the pgvector write rather than let a width mismatch (a misconfigured
+                    // provider, a future model change, anything) throw and discard the real[] write that already
+                    // succeeded above. real[] has no width constraint and stays the source of truth regardless.
+                    if (pgvectorAvailable && vector.Length == GeminiProvider.EmbeddingDimensions)
+                    {
+                        // EmbeddingVector lives outside the EF model (see the AddPgvectorEmbeddingColumn migration)
+                        // so it isn't flushed by the SaveChangesAsync below - write it directly. Formatted as
+                        // pgvector's plain-text input syntax ("[0.1,0.2,...]"), not a bound CLR vector type, to
+                        // avoid adding a new NuGet dependency for one call site.
+                        var literal = "[" + string.Join(',', vector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
+                        await db.Database.ExecuteSqlInterpolatedAsync(
+                            $"""UPDATE "Chunks" SET "EmbeddingVector" = {literal}::vector WHERE "Id" = {chunk.Id}""", ct);
+                    }
+                    else if (pgvectorAvailable)
+                    {
+                        logger.LogWarning("Embedding vector width {Actual} does not match the configured column width {Expected}; EmbeddingVector left unset for this chunk.",
+                            vector.Length, GeminiProvider.EmbeddingDimensions);
+                    }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (AiProviderException error)

@@ -18,6 +18,9 @@ namespace NeuroLearn.Infrastructure;
 public sealed class GeminiProvider(HttpClient http, IConfiguration configuration, IAiJsonSchemaRegistry schemas)
     : IAiProvider, IAiProviderAvailability
 {
+    /// <summary>Must match the pgvector column width (<c>vector(768)</c>) added for indexed similarity search.</summary>
+    public const int EmbeddingDimensions = 768;
+
     private string? ApiKey => configuration["GEMINI_API_KEY"];
 
     public string Name => "gemini";
@@ -103,7 +106,12 @@ public sealed class GeminiProvider(HttpClient http, IConfiguration configuration
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-        var body = new { content = new { parts = new[] { new { text } } } };
+        // Requested smaller than the model's own default (3072) to keep storage/compute down and stay comfortably
+        // within any pgvector index's dimension limit. outputDimensionality is a valid top-level field on the raw
+        // v1beta REST embedContent endpoint this provider calls directly (confirmed against Google's official docs
+        // for the generativelanguage.googleapis.com REST method, which still accepts it at the top level even
+        // though newer SDK wrappers prefer nesting it under an EmbedContentConfig object).
+        var body = new { content = new { parts = new[] { new { text } } }, outputDimensionality = EmbeddingDimensions };
         using var request = new HttpRequestMessage(HttpMethod.Post, $"v1beta/models/{settings.Model}:embedContent")
         { Content = JsonContent.Create(body) };
         request.Headers.Add("x-goog-api-key", RequireKey());

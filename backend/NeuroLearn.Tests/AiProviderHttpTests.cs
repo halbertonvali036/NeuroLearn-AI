@@ -175,6 +175,25 @@ public sealed class AiProviderHttpTests
     }
 
     [Fact]
+    public async Task EmbedRequestsTheReducedDimensionMatchingThePgvectorColumnWidth()
+    {
+        JsonNode? sentBody = null;
+        using var http = new HttpClient(new StubHandler(async (request, ct) =>
+        {
+            sentBody = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = JsonContent.Create(new { embedding = new { values = new[] { 0.1f, 0.2f, 0.3f } } }) };
+        }))
+        { BaseAddress = new Uri("https://generativelanguage.googleapis.com/") };
+        var provider = new GeminiProvider(http, ConfigWithKey(), new AiJsonSchemaRegistry());
+
+        await provider.EmbedAsync(new AiSettings("gemini", "gemini-embedding-001", 30, 0), "hello", CancellationToken.None);
+
+        Assert.Equal(GeminiProvider.EmbeddingDimensions, sentBody?["outputDimensionality"]?.GetValue<int>());
+        Assert.Equal(768, GeminiProvider.EmbeddingDimensions); // locked to the vector(768) column width - changing one without the other breaks indexed retrieval
+    }
+
+    [Fact]
     public async Task OpenRouterEmbedAlwaysFailsAsProviderUnavailable()
     {
         using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("must not call network")))

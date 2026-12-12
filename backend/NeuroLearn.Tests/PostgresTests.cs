@@ -25,6 +25,18 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary>
+/// Shared with <see cref="HybridDocumentContextProviderTests"/> so xUnit runs both sequentially rather than in
+/// parallel - both exercise real, un-scoped claim-based background workers (DocumentWorker/DocumentEmbeddingWorker)
+/// against the same shared EmbeddingJobs/Jobs tables, and xUnit parallelizes different test classes by default.
+/// Without this, one class's worker can claim and resolve the other's seeded job mid-test, which is correct
+/// production behavior but makes single-class test assertions nondeterministic. See CLAUDE.md's testing
+/// conventions section for the incidents that led here.
+/// </summary>
+[CollectionDefinition("ClaimBasedWorkers", DisableParallelization = true)]
+public sealed class ClaimBasedWorkerCollection;
+
+[Collection("ClaimBasedWorkers")]
 public sealed class PostgresTests
 {
     private static readonly string TestSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
