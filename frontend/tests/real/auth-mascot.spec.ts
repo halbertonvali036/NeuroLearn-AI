@@ -100,8 +100,11 @@ test('mobile and reduced-motion auth keep a usable form and a static privacy pos
   await expect(page.locator('html')).toHaveClass(/reduce-motion/)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('link', { name: 'Forgot password?' }).click()
-  await page.getByLabel('Email').fill(`${randomUUID()}@example.test`)
+  // Registered before fill(), not immediately before click(): the local backend answers this request in well
+  // under a millisecond (no I/O - an immediate 503 when email delivery isn't configured), which can otherwise
+  // race Playwright's own listener-registration round trip and miss the response entirely.
   const recovery = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/forgot-password'))
+  await page.getByLabel('Email').fill(`${randomUUID()}@example.test`)
   await page.getByRole('button', { name: 'Request reset' }).click()
   const outcome = await recovery
   if (outcome.status() === 202) await expect(page.locator('.auth-form [role="status"]')).toBeVisible()
