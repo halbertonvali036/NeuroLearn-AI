@@ -295,6 +295,15 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<int>("Sequence")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SourceChunkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceQuote")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("SubmissionId")
                         .HasColumnType("uuid");
 
@@ -1128,6 +1137,15 @@ namespace NeuroLearn.Infrastructure.Migrations
 
                     b.Property<string>("Prompt")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SourceChunkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceQuote")
                         .HasColumnType("text");
 
                     b.HasKey("Id");

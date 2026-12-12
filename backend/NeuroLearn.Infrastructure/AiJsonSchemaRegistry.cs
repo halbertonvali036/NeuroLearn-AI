@@ -74,9 +74,10 @@ public sealed class AiJsonSchemaRegistry : IAiJsonSchemaRegistry
                             "options": { "type": "array", "items": { "type": "string" } },
                             "correctOption": { "type": "integer" },
                             "explanation": { "type": "string" },
-                            "sourceReference": { "type": ["string", "null"] }
+                            "sourceChunkId": { "type": ["string", "null"] },
+                            "sourceQuote": { "type": ["string", "null"] }
                         },
-                        "required": ["prompt", "options", "correctOption", "explanation", "sourceReference"]
+                        "required": ["prompt", "options", "correctOption", "explanation", "sourceChunkId", "sourceQuote"]
                     }
                 }
             },

@@ -15,7 +15,9 @@ export type StartAssessmentDto = { subjectId: string; conceptId?: string; diffic
 export type SubmitAnswerDto = { sessionId: string; questionId: string; optionIndex: number; submissionId: string }
 export type PublicQuestionDto = Omit<Question, 'correct' | 'explanation'>
 export type StartAssessmentResult = { sessionId: string; question: PublicQuestionDto; total: number }
-export type SubmitAnswerResult = { correct: boolean; correctOptionIndex: number; explanation: string; next?: PublicQuestionDto; result?: Assessment }
+export type QuestionSourceReferenceDto = { documentId: string; chunkId: string; quote: string }
+export type SubmitAnswerResult = { correct: boolean; correctOptionIndex: number; explanation: string;
+  sourceReference?: QuestionSourceReferenceDto | null; next?: PublicQuestionDto; result?: Assessment }
 export type TutorRequestDto = { message: string; mode: TutorRequest['mode']; subjectId?: string; conceptId?: string; documentId?: string; conversationId?: string }
 export type TutorTurnDto = TutorReply & { conversationId: string; turnId: string }
 export type PlanRequestDto = { startDate: string; days: number; availableMinutesPerDay: number }

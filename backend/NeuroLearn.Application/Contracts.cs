@@ -52,7 +52,14 @@ public record ConceptConfirmationResult(string Name, string Status, Guid? Concep
 public record QuestionInput(
     Guid ConceptId, Difficulty Difficulty, [Required, StringLength(500)] string Prompt,
     [MinLength(2), MaxLength(6)] string[] Options, [Range(0, 5)] int CorrectOption,
-    [Required, StringLength(1200)] string Explanation);
+    [Required, StringLength(1200)] string Explanation, QuestionSourceReference? SourceReference = null);
+/// <summary>
+/// Only ever attached to a <see cref="PublicQuestion"/>'s answer after submission, never on the question itself -
+/// surfacing it earlier would leak which questions are document-grounded before the student answers. ChunkId must
+/// resolve to a chunk the question's generator actually retrieved; see <c>AssessmentService.AddQuestion</c> and
+/// <c>QuizGenerationService</c> for the two places that enforce this, neither of which trusts a caller-supplied one blindly.
+/// </summary>
+public record QuestionSourceReference(Guid DocumentId, Guid ChunkId, [Required, StringLength(300)] string Quote);
 public record QuizGenerationInput(Guid ConceptId, Difficulty Difficulty, Guid? DocumentId, [Range(1, 20)] int Count = 5);
 public record QuizGenerationResultDto(PublicQuestion[] Created, int Generated, int Skipped);
 public record FlashcardGenerationInput(Guid? ConceptId, Guid? DocumentId, [Range(1, 20)] int Count = 5);
@@ -70,7 +77,8 @@ public record AnswerDto(Guid QuestionId, Guid ConceptId, bool Correct);
 public record ConceptPerformanceDto(Guid ConceptId, int Correct, int Total, int Score, double? Mastery);
 public record AttemptDto(Guid Id, Guid SubjectId, AssessmentMode Mode, AnswerDto[] Answers, int Score,
     Dictionary<Guid, double> Mastery, DateTimeOffset At, ConceptPerformanceDto[] Performance);
-public record AnswerResult(bool Correct, int CorrectOptionIndex, string Explanation, PublicQuestion? Next, AttemptDto? Result);
+public record AnswerResult(bool Correct, int CorrectOptionIndex, string Explanation, QuestionSourceReference? SourceReference,
+    PublicQuestion? Next, AttemptDto? Result);
 
 public record TaskInput(Guid? ConceptId, [Required, StringLength(90)] string Title, DateOnly Date, [Range(0, 1439)] int? StartMinute,
     [Range(0, 120)] int Minutes, TaskKind Kind, Priority Priority, bool Locked = false);

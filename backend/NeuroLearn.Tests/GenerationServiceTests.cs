@@ -163,6 +163,107 @@ public sealed class GenerationServiceTests
         Assert.Contains("exactly 20", seen!.Instruction);
     }
 
+    /// <summary>Adds one document/section/chunk under an existing owner+subject, for source-reference tests.</summary>
+    private static async Task<(Guid DocumentId, Guid ChunkId)> SeedDocumentChunk(LearningDb db, Guid owner, Guid subjectId, string chunkText)
+    {
+        var document = new LearningDocument { OwnerId = owner, SubjectId = subjectId, Name = "doc.pdf", Status = DocumentStatus.Completed, StorageKey = $"gen-test-{Guid.NewGuid():N}" };
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var section = new DocumentSection { DocumentId = document.Id, Number = 0, Text = chunkText };
+        db.Sections.Add(section);
+        await db.SaveChangesAsync();
+        var chunk = new DocumentChunk { SectionId = section.Id, Position = 0, Text = chunkText };
+        db.Chunks.Add(chunk);
+        await db.SaveChangesAsync();
+        return (document.Id, chunk.Id);
+    }
+
+    private sealed class SingleChunkDocumentContextProvider(Guid ownerId, Guid documentId, AiSource source) : IDocumentContextProvider
+    {
+        public Task<IReadOnlyList<AiSource>> GetRelevantChunksAsync(Guid ownerId2, Guid documentId2, string query, int maxChunks, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<AiSource>>(ownerId2 == ownerId && documentId2 == documentId ? [source] : []);
+    }
+
+    [PostgresFact]
+    public async Task GroundedQuestionCarriesAVerifiedSourceReferenceWhenAiCitesASuppliedChunk()
+    {
+        await using var db = await NewDb();
+        var (owner, subjectId, conceptId) = await SeedConcept(db);
+        var (documentId, chunkId) = await SeedDocumentChunk(db, owner, subjectId, "The derivative measures the rate of change.");
+        var orchestrator = new FakeOrchestrator
+        {
+            OnGenerate = _ => new AiResponse(
+                $$"""{"questions":[{"prompt":"What does a derivative measure?","options":["Area","Rate of change"],"correctOption":1,"explanation":"Definition.","sourceChunkId":"{{chunkId}}","sourceQuote":"rate of change"}]}""", 30, 15),
+        };
+        var service = new QuizGenerationService(db, orchestrator, new CurriculumService(db, TimeProvider.System),
+            new SingleChunkDocumentContextProvider(owner, documentId, new AiSource(chunkId, "The derivative measures the rate of change.")));
+
+        var generated = await service.GenerateAsync(owner, new QuizGenerationRequest(subjectId, conceptId, Difficulty.Standard, documentId, 1), CancellationToken.None);
+
+        var question = Assert.Single(generated);
+        Assert.NotNull(question.SourceReference);
+        Assert.Equal(documentId, question.SourceReference!.DocumentId);
+        Assert.Equal(chunkId, question.SourceReference.ChunkId);
+        Assert.Equal("rate of change", question.SourceReference.Quote);
+    }
+
+    [PostgresFact]
+    public async Task HallucinatedSourceChunkIdIsDroppedFromTheGeneratedQuestion()
+    {
+        await using var db = await NewDb();
+        var (owner, subjectId, conceptId) = await SeedConcept(db);
+        var (documentId, chunkId) = await SeedDocumentChunk(db, owner, subjectId, "The derivative measures the rate of change.");
+        var fabricatedId = Guid.NewGuid(); // never sent to the model - simulates a hallucinated citation
+        var orchestrator = new FakeOrchestrator
+        {
+            OnGenerate = _ => new AiResponse(
+                $$"""{"questions":[{"prompt":"What does a derivative measure?","options":["Area","Rate of change"],"correctOption":1,"explanation":"Definition.","sourceChunkId":"{{fabricatedId}}","sourceQuote":"made up quote"}]}""", 30, 15),
+        };
+        var service = new QuizGenerationService(db, orchestrator, new CurriculumService(db, TimeProvider.System),
+            new SingleChunkDocumentContextProvider(owner, documentId, new AiSource(chunkId, "The derivative measures the rate of change.")));
+
+        var generated = await service.GenerateAsync(owner, new QuizGenerationRequest(subjectId, conceptId, Difficulty.Standard, documentId, 1), CancellationToken.None);
+
+        var question = Assert.Single(generated);
+        Assert.Null(question.SourceReference);
+    }
+
+    [PostgresFact]
+    public async Task AddQuestionRejectsASourceReferenceToAnotherOwnersDocumentChunk()
+    {
+        await using var db = await NewDb();
+        var (owner, subjectId, conceptId) = await SeedConcept(db);
+        var (otherOwner, otherSubjectId, _) = await SeedConcept(db);
+        var (otherDocumentId, otherChunkId) = await SeedDocumentChunk(db, otherOwner, otherSubjectId, "Someone else's document.");
+        var input = new QuestionInput(conceptId, Difficulty.Standard, "Prompt", ["a", "b"], 0, "Explanation",
+            new QuestionSourceReference(otherDocumentId, otherChunkId, "quote"));
+        var service = new AssessmentService(db, new CurriculumService(db, TimeProvider.System), TimeProvider.System);
+
+        await Assert.ThrowsAsync<RequestProblem>(() => service.AddQuestion(owner, subjectId, input, CancellationToken.None));
+    }
+
+    [PostgresFact]
+    public async Task SourceReferenceIsRevealedOnlyAfterTheAnswerIsSubmitted()
+    {
+        await using var db = await NewDb();
+        var (owner, subjectId, conceptId) = await SeedConcept(db);
+        var (documentId, chunkId) = await SeedDocumentChunk(db, owner, subjectId, "The derivative measures the rate of change.");
+        var input = new QuestionInput(conceptId, Difficulty.Standard, "What does a derivative measure?", ["Area", "Rate of change"], 1,
+            "A derivative is the instantaneous rate of change.", new QuestionSourceReference(documentId, chunkId, "rate of change"));
+        var service = new AssessmentService(db, new CurriculumService(db, TimeProvider.System), TimeProvider.System);
+        var created = await service.AddQuestion(owner, subjectId, input, CancellationToken.None);
+        Assert.DoesNotContain("SourceReference", created.GetType().GetProperties().Select(p => p.Name)); // pre-submission PublicQuestion never carries it
+
+        var started = await service.Start(owner, new StartRequest(subjectId, conceptId, Difficulty.Standard, AssessmentMode.Practice), CancellationToken.None);
+        var answer = await service.Answer(owner, started.SessionId,
+            new AnswerRequest(started.Question.Id, 1, Guid.NewGuid()), CancellationToken.None);
+
+        Assert.NotNull(answer.SourceReference);
+        Assert.Equal(documentId, answer.SourceReference!.DocumentId);
+        Assert.Equal(chunkId, answer.SourceReference.ChunkId);
+        Assert.Equal("rate of change", answer.SourceReference.Quote);
+    }
+
     // --- Flashcard generation ---
 
     [PostgresFact]

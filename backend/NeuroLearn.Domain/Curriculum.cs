@@ -66,6 +66,13 @@ public sealed class Question : Record
     public Difficulty Difficulty { get; set; }
     public int CorrectOption { get; set; }
     public List<QuestionOption> Options { get; set; } = [];
+    /// <summary>Set only when this question was generated grounded in a retrieved document chunk and that chunk
+    /// was verified (by AssessmentService.AddQuestion) to belong to a document this question's owner can access.
+    /// Null for manually-authored or ungrounded AI questions. Revealed to the student only after they submit an
+    /// answer - see AssessmentService.Response - never on the pre-submission PublicQuestion.</summary>
+    public Guid? SourceDocumentId { get; set; }
+    public Guid? SourceChunkId { get; set; }
+    public string? SourceQuote { get; set; }
 }
 
 public sealed class QuestionOption
@@ -113,4 +120,10 @@ public sealed class AssessmentAnswer : Record
     public string Explanation { get; set; } = "";
     public bool Correct { get; set; }
     public Difficulty Difficulty { get; set; }
+    /// <summary>Copied from the answered Question at submission time, same as Explanation/CorrectOptionIndex above -
+    /// so a later re-read of an already-answered question (see AssessmentService.Answer's idempotent-resubmit path)
+    /// returns the same source reference without needing to re-join back to Question.</summary>
+    public Guid? SourceDocumentId { get; set; }
+    public Guid? SourceChunkId { get; set; }
+    public string? SourceQuote { get; set; }
 }

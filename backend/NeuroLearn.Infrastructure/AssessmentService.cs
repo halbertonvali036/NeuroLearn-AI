@@ -22,12 +22,20 @@ public sealed class AssessmentService(LearningDb db, CurriculumService curriculu
         var ids = concepts.Select(c => c.Id).ToArray();
         if (await db.Questions.CountAsync(q => ids.Contains(q.ConceptId), ct) >= 400)
             throw RequestProblem.Conflict("Question bank limit reached for this subject.");
+        var source = input.SourceReference;
+        if (source is not null && !await db.Chunks.AsNoTracking()
+                .Join(db.Sections.AsNoTracking(), c => c.SectionId, s => s.Id, (c, s) => new { c.Id, s.DocumentId })
+                .Join(db.Documents.AsNoTracking(), cs => cs.DocumentId, d => d.Id, (cs, d) => new { cs.Id, cs.DocumentId, d.OwnerId })
+                .AnyAsync(x => x.Id == source.ChunkId && x.DocumentId == source.DocumentId && x.OwnerId == owner, ct))
+            throw RequestProblem.Invalid("Source reference does not match an accessible document chunk.");
         var question = new Question
         {
             ConceptId = input.ConceptId, Difficulty = input.Difficulty,
             Prompt = CurriculumService.Required(input.Prompt, 500), CorrectOption = input.CorrectOption,
             Explanation = CurriculumService.Required(input.Explanation, 1200),
-            Options = labels.Select((option, index) => new QuestionOption { Text = option, Position = index }).ToList()
+            Options = labels.Select((option, index) => new QuestionOption { Text = option, Position = index }).ToList(),
+            SourceDocumentId = source?.DocumentId, SourceChunkId = source?.ChunkId,
+            SourceQuote = source is null ? null : CurriculumService.Required(source.Quote, 300)
         };
         db.Questions.Add(question);
         await db.SaveChangesAsync(ct);
@@ -110,7 +118,8 @@ public sealed class AssessmentService(LearningDb db, CurriculumService curriculu
             AttemptId = attempt.Id, QuestionId = question.Id, ConceptId = question.ConceptId,
             SubmissionId = input.SubmissionId, Sequence = attempt.Answers.Count + 1, OptionIndex = input.OptionIndex,
             Correct = question.CorrectOption == input.OptionIndex, Difficulty = question.Difficulty,
-            Explanation = question.Explanation, CorrectOptionIndex = question.CorrectOption
+            Explanation = question.Explanation, CorrectOptionIndex = question.CorrectOption,
+            SourceDocumentId = question.SourceDocumentId, SourceChunkId = question.SourceChunkId, SourceQuote = question.SourceQuote
         };
         attempt.Answers.Add(answer);
         db.Answers.Add(answer);
@@ -186,7 +195,11 @@ public sealed class AssessmentService(LearningDb db, CurriculumService curriculu
         new(q.Id, q.ConceptId, subjectId, q.Difficulty, q.Prompt, q.Options.OrderBy(o => o.Position).Select(o => o.Text).ToArray());
 
     private static AnswerResult Response(Attempt attempt, AssessmentAnswer answer, Question? next) =>
-        new(answer.Correct, answer.CorrectOptionIndex, answer.Explanation, next is null ? null : Public(next, attempt.SubjectId),
+        new(answer.Correct, answer.CorrectOptionIndex, answer.Explanation,
+            answer.SourceDocumentId is { } docId && answer.SourceChunkId is { } chunkId
+                ? new QuestionSourceReference(docId, chunkId, answer.SourceQuote ?? "")
+                : null,
+            next is null ? null : Public(next, attempt.SubjectId),
             answer.NextQuestionId is null && attempt.CompletedAt.HasValue ? ToDto(attempt) : null);
 
     private static AttemptDto ToDto(Attempt attempt)

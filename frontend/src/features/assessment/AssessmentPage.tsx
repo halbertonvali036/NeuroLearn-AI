@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Map, Sparkles, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, CircleHelp, ClipboardList, Map, Sparkles, XCircle } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -10,9 +10,9 @@ import { completeAssessment, newId, nextQuestion, now, score } from '../../domai
 import type { Answer, Assessment, AssessmentMode, Difficulty, Question } from '../../domain/models'
 import { assessmentGateway } from '../../services/mock'
 import { backendMode, http } from '../../services/http'
-import type { PublicQuestionDto } from '../../services/contracts'
+import type { PublicQuestionDto, QuestionSourceReferenceDto } from '../../services/contracts'
 
-type DisplayQuestion = PublicQuestionDto & Partial<Pick<Question, 'correct' | 'explanation'>>
+type DisplayQuestion = PublicQuestionDto & Partial<Pick<Question, 'correct' | 'explanation'>> & { sourceReference?: QuestionSourceReferenceDto | null }
 type Attempt = { id: string; items: DisplayQuestion[]; answers: Answer[]; choices: number[]; index: number; limit: number; finished: boolean; next?: PublicQuestionDto; result?: Assessment }
 
 export default function AssessmentPage() {
@@ -88,7 +88,8 @@ export default function AssessmentPage() {
         submission.current = undefined
         setAttempt({
           ...attempt, next: response.next, result: response.result,
-          items: attempt.items.map((item) => item.id === question.id ? { ...item, correct: response.correctOptionIndex, explanation: response.explanation } : item),
+          items: attempt.items.map((item) => item.id === question.id
+            ? { ...item, correct: response.correctOptionIndex, explanation: response.explanation, sourceReference: response.sourceReference } : item),
           answers: [...attempt.answers, { questionId: question.id, conceptId: question.conceptId, correct: response.correct }],
           choices: [...attempt.choices, dispatch.choice],
         })
@@ -160,7 +161,10 @@ export default function AssessmentPage() {
           <input type="radio" name={question.id} checked={(reviewed ? attempt.choices[attempt.index] : choice) === index} disabled={!!reviewed || busy || !!submission.current} onChange={() => setChoice(index)} />{option}
         </label>)}</div>
       </fieldset>
-      {reviewed && <div role="status" className={`explanation ${reviewed.correct ? 'good' : 'incorrect'}`}>{reviewed.correct ? <CheckCircle2 size={21} /> : <XCircle size={21} />}<div><strong>{reviewed.correct ? 'Correct' : 'Not quite'}</strong><p>{question.explanation}</p></div></div>}
+      {reviewed && <div role="status" className={`explanation ${reviewed.correct ? 'good' : 'incorrect'}`}>{reviewed.correct ? <CheckCircle2 size={21} /> : <XCircle size={21} />}<div><strong>{reviewed.correct ? 'Correct' : 'Not quite'}</strong><p>{question.explanation}</p>
+        {question.sourceReference && <Link className="citation" to={`/app/documents?document=${question.sourceReference.documentId}`}>
+          <BookOpen size={15} /><span>{workspace.documents.find((doc) => doc.id === question.sourceReference!.documentId)?.name ?? 'Source document'} · {question.sourceReference.quote}</span></Link>}
+      </div></div>}
       <div className="between"><Button variant="ghost" disabled={!attempt.index} onClick={() => { setChoice(undefined); setAttempt({ ...attempt, index: attempt.index - 1 }) }}><ArrowLeft size={16} /> Previous</Button>
         {reviewed ? <Button variant="primary" disabled={busy} onClick={advance}>{t(attempt.index + 1 === attempt.limit || (backendMode && !!attempt.result && attempt.index === attempt.answers.length - 1) ? 'See results' : 'Next question')} <ArrowRight size={16} /></Button> : <Button variant="primary" disabled={choice === undefined || busy} onClick={() => void submitAnswer()}>{t('Submit answer')}</Button>}
       </div>
