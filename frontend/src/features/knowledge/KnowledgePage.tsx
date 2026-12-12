@@ -52,7 +52,8 @@ export default function KnowledgePage() {
       const depth = Math.max(0, ...parents.map((id) => (positions.get(id) ?? 0) + 1))
       const column = [...positions.values()].filter((value) => value === depth).length
       positions.set(concept.id, depth)
-      parents.forEach((source) => edges.push({ id: `${source}-${concept.id}`, source, target: concept.id, markerEnd: { type: MarkerType.ArrowClosed } }))
+      parents.forEach((source) => edges.push({ id: `${source}-${concept.id}`, source, target: concept.id, type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--muted)' } }))
       return { id: concept.id, type: 'concept', position: { x: column * 225, y: depth * 115 }, data: { concept, selected: selected?.id === concept.id, select }, draggable: false, connectable: false }
     })
     return { nodes, edges }
@@ -68,7 +69,7 @@ export default function KnowledgePage() {
         {map.isError ? <ErrorState message="Could not load this knowledge map." retry={() => void map.refetch()} /> : backendMode && !!subjectId && map.isPending ? <Skeleton label="Loading knowledge map" /> : !selected ? <Empty title="No concepts yet" action={<Button asChild><Link to="/app/subjects">Manage subjects</Link></Button>} /> : list ? <ul className="concept-list">{subjectConcepts.map((concept) => <li key={concept.id}><button type="button" aria-pressed={selected.id === concept.id} onClick={() => select(concept.id)}><strong>{concept.name}</strong><span>{concept.evidenceCount !== 0 && `${concept.mastery}% · `}{labelFor(concept)}</span></button>{concept.prerequisites.length > 0 && <small>Requires {concept.prerequisites.map((id) => concepts.find((item) => item.id === id)?.name).filter(Boolean).join(', ')}</small>}</li>)}</ul> :
           <div className="graph-canvas"><ReactFlow key={subjectId} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.25 }} minZoom={0.25} maxZoom={2} colorMode={preferences.theme}
             nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
-          ><Background gap={20} /><Controls showInteractive={false} /></ReactFlow></div>}
+          ><Background gap={20} color="var(--border)"/><Controls showInteractive={false}/></ReactFlow></div>}
         <div className="actions legend"><Pill tone="weak">{backendMode ? 'Needs practice < 50%' : 'Weak < 50%'}</Pill><Pill tone="developing">{backendMode ? 'Developing 50–69%' : 'Developing 50–74%'}</Pill><Pill tone="mastered">{backendMode ? 'Mastered ≥ 85%' : 'Mastered ≥ 75%'}</Pill></div>
       </Panel>
       {selected && <div className="stack"><Panel title={selected.name} subtitle={selected.topic}>

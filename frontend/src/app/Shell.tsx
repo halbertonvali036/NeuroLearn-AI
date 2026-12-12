@@ -9,7 +9,7 @@ import { GalaxySky } from '../components/GalaxySky'
 import { Button, ErrorState, Modal, Pill, Skeleton, cn } from '../components/ui'
 import { displayDay } from '../domain/learning'
 import { learningMetrics } from '../domain/metrics'
-import { languages, usePreferences } from './preferences'
+import { languages, usePreferences, usePublicAppearance } from './preferences'
 import { notifyApiError, useApp, useWorkspace } from './store'
 import { backendMode, http } from '../services/http'
 
@@ -38,9 +38,11 @@ const groups = [
 ]
 const pages = groups.flatMap((group) => group.entries)
 
-export function ThemeToggle() {
+export function ThemeToggle({ publicPage = false }: { publicPage?: boolean }) {
   const { t } = useTranslation()
-  const { preferences, set } = usePreferences()
+  const workspace = usePreferences()
+  const publicAppearance = usePublicAppearance()
+  const { preferences, set } = backendMode && publicPage ? publicAppearance : workspace
   const Icon = preferences.theme === 'light' ? Moon : Sun
   return <Button size="icon" variant="ghost" aria-label={t('Toggle theme')} aria-pressed={preferences.theme === 'dark'} onClick={() => set({ theme: preferences.theme === 'light' ? 'dark' : 'light' })}><Icon size={19} /></Button>
 }
@@ -69,7 +71,7 @@ export default function Shell() {
   const deadlines = preferences.notifications ? learningMetrics(workspace).upcoming : []
   const inbox = useQuery({ queryKey: ['notifications'], queryFn: http.notifications, enabled: backendMode && (preferences.notifications || notifications),
     refetchInterval: preferences.notifications ? 45_000 : false })
-  const profile = workspace.profile?.name ?? 'Alex Morgan'
+  const profile = workspace.profile?.name || (backendMode ? t('Student workspace') : 'Alex Morgan')
   const initials = profile.trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join('')
   const page = pages.find((item) => item.path === location.pathname.replace(/\/$/, ''))
   const items = [

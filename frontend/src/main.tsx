@@ -1,21 +1,25 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { CheckCircle2, X } from 'lucide-react'
-import { Component, lazy, StrictMode, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import i18n from './app/i18n'
 import { queryClient } from './app/query'
 import Shell from './app/Shell'
 import { useApp } from './app/store'
+import { usePublicAppearance } from './app/preferences'
 import { Button, ErrorState, Skeleton } from './components/ui'
 import LandingPage from './features/landing/LandingPage'
 import { backendMode } from './services/http'
+import '@fontsource-variable/inter'
 import './styles.css'
+import './phase5.css'
 
 const OverviewPage = lazy(() => import('./features/overview/OverviewPage'))
 const AuthPage = lazy(() => import('./features/auth/AuthPage'))
 const RealAuthPage = lazy(() => import('./features/auth/RealAuthPage'))
+const AuthLayout = lazy(() => import('./features/auth/AuthLayout'))
 const SubjectsPage = lazy(() => import('./features/subjects/SubjectsPage'))
 const DocumentsPage = lazy(() => import('./features/documents/DocumentsPage'))
 const RealDocumentsPage = lazy(() => import('./features/documents/RealDocumentsPage'))
@@ -60,16 +64,19 @@ class PageBoundary extends Component<{ children: ReactNode; route: string }, { f
 }
 function App() {
   const location = useLocation()
-  const preferences = useApp((state) => state.workspace.preferences)
+  const workspacePreferences = useApp((state) => state.workspace.preferences)
+  const publicAppearance = usePublicAppearance((state) => state.preferences)
+  const publicRoute = !location.pathname.startsWith('/app')
+  const preferences = backendMode && publicRoute ? publicAppearance : workspacePreferences
   const notice = useApp((state) => state.notice)
   const dismiss = useApp((state) => state.dismiss)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     root.classList.toggle('dark', preferences.theme === 'dark')
-    root.classList.toggle('high-contrast', preferences.contrast)
+    root.classList.toggle('high-contrast', 'contrast' in preferences && preferences.contrast === true)
     root.classList.toggle('reduce-motion', preferences.motion)
-    root.classList.toggle('reading-spacing', preferences.spacing)
-    root.style.fontSize = `${preferences.font}%`
+    root.classList.toggle('reading-spacing', 'spacing' in preferences && preferences.spacing === true)
+    root.style.fontSize = `${'font' in preferences ? preferences.font : 100}%`
     root.lang = preferences.language
     void i18n.changeLanguage(preferences.language)
   }, [preferences])
@@ -83,7 +90,8 @@ function App() {
     <PageBoundary route={location.pathname}><Suspense fallback={<div className="route-loading"><Skeleton label="Loading workspace page" /></div>}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/auth/:page" element={backendMode ? <RealAuthPage key={location.pathname} /> : <AuthPage key={location.pathname} />} />
+        <Route path="/auth/:page" element={<AuthLayout>{backendMode
+          ? <RealAuthPage key={location.key} /> : <AuthPage key={location.key} />}</AuthLayout>} />
         <Route path="/app" element={<WorkspaceGate />}>
           <Route index element={<OverviewPage />} />
           <Route path="subjects" element={<SubjectsPage />} />

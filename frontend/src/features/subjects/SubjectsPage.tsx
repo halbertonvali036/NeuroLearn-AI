@@ -1,9 +1,10 @@
-import { BookOpen, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp, useWorkspace } from '../../app/store'
 import { Button, Empty, Modal, PageHeading, Panel, Pill, Progress } from '../../components/ui'
+import { SubjectGlyph } from '../../components/SubjectGlyph'
 import { prerequisiteChoices } from '../../domain/conceptGraph'
 import { average, newId } from '../../domain/learning'
 import type { Concept, Subject } from '../../domain/models'
@@ -109,8 +110,8 @@ export default function SubjectsPage() {
     <div className="subject-grid">{workspace.subjects.map((item) => {
       const measured = workspace.concepts.filter((concept) => concept.subjectId === item.id && concept.evidenceCount !== 0)
       const mastery = average(measured.map((concept) => concept.mastery))
-      return <button className="panel subject-tile" type="button" key={item.id} aria-pressed={item.id === subject?.id} onClick={() => setParams({ subject: item.id })}>
-        <div className="between"><span className={`icon-box tone-${item.color}`}><BookOpen size={18} /></span><Pill tone={item.color}>{backendMode && !measured.length ? 'Not assessed' : `${mastery}%`}</Pill></div><strong>{item.name}</strong><span>{item.description}</span><Progress value={mastery} label={`${item.name} mastery`} tone={item.color} />
+      return <button className={`panel subject-tile tone-${item.color}`} type="button" key={item.id} aria-pressed={item.id === subject?.id} onClick={() => setParams({ subject: item.id })}>
+        <div className="between"><SubjectGlyph tone={item.color}/><Pill tone={item.color}>{measured.length ? `${mastery}%` : t('Not assessed')}</Pill></div><strong>{item.name}</strong><span>{item.description}</span>{measured.length > 0 && <Progress value={mastery} label={`${item.name} mastery`} tone={item.color}/>}
       </button>
     })}</div>
     {subject ? <div className="split-layout">

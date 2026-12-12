@@ -4,6 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { notifyApiError, useApp, useWorkspace } from '../../app/store'
 import { Button, Empty, ErrorState, Modal, PageHeading, Panel, Pill, Progress, Skeleton } from '../../components/ui'
+import { DocumentDrop } from '../../components/DocumentDrop'
+import Mascot from '../../components/Mascot'
 import { http, type ConceptConfirmItem, type ConceptConfirmResult } from '../../services/http'
 
 type ConceptDraft = { selected: boolean; name: string; summary: string; topicName: string }
@@ -78,7 +80,7 @@ export default function RealDocumentsPage() {
     } catch (error) { notifyApiError(error) }
   }
   return <>
-    <PageHeading eyebrow="LEARN FROM YOUR MATERIAL" title={t('Smart Documents')} description="Upload a private text PDF or UTF-8 document and read extracted sections."
+    <PageHeading eyebrow="LEARN FROM YOUR MATERIAL" title={t('Smart Documents')} description="Upload a private PDF or UTF-8 text document. Read extracted sections and review suggested concepts."
       actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => setUpload(true)}>Upload document</Button>} />
     <div className="split-layout document-layout">
       <Panel title="Document library">
@@ -89,8 +91,8 @@ export default function RealDocumentsPage() {
       </Panel>
       {selected && <Panel title={selected.name} subtitle="Private document" action={<Pill>{selected.status}</Pill>}>
         <div className="actions"><Button onClick={() => void download()}>Download original</Button><Button variant="danger" onClick={() => setConfirm(true)}>Delete document</Button></div>
-        {selected.status === 'failed' ? <ErrorState message={selected.errorCode === 'no_extractable_text' ? 'No text layer was found. Scanned PDFs require OCR, which is not connected.' : 'This document could not be extracted.'}
-          retry={() => void run(async () => { await http.retryDocument(selected.id) })} /> : selected.status !== 'completed' ? <Skeleton label="Extracting document text" />
+        {selected.status === 'failed' ? <ErrorState message={selected.errorCode === 'no_extractable_text' ? 'No extractable text was found in this document.' : 'This document could not be extracted.'}
+          retry={() => void run(async () => { await http.retryDocument(selected.id) })} /> : selected.status !== 'completed' ? <div className="processing-state"><Mascot state="reading" paused={workspace.preferences.motion}/><Skeleton label="Extracting document text"/></div>
           : sections.isError ? <ErrorState message="Extracted text could not be loaded." retry={() => void sections.refetch()} /> : sections.isPending ? <Skeleton label="Loading extracted text" />
             : <div className="stack">
               <h3>Extracted text</h3>
@@ -138,7 +140,7 @@ export default function RealDocumentsPage() {
     </div>
     <Modal open={upload} onOpenChange={setUpload} title="Upload document" description="PDF or UTF-8 TXT, up to 5 MB. Your original file and extracted text are private.">
       <form className="form-stack" onSubmit={send}>
-        <label>File<input name="file" type="file" accept=".pdf,.txt" required /></label>
+        <DocumentDrop paused={workspace.preferences.motion}/>
         <label>Subject<select name="subjectId" defaultValue={params.get('subject') ?? workspace.subjects[0]?.id} required>
           {workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
         </select></label>
