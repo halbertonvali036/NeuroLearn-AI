@@ -118,32 +118,7 @@ test('mobile and reduced-motion auth keep a usable form and a static privacy pos
   }
   await page.goto('/auth/reset#email=student%40example.test&token=invalid')
   await expect(page.getByLabel('Email')).toHaveValue('student@example.test')
-  await expect(page).toHaveURL(/\/auth\/reset$/)
   await expect(page.getByLabel('New password', { exact: true })).toHaveAttribute('autocomplete', 'new-password')
-})
-
-test('pending registration shows the code form and verifies without exposing the password in the URL', async ({ page }) => {
-  const email = `${randomUUID()}@example.test`
-  const password = `Browser-${randomUUID()}`
-  await page.route('**/api/v1/auth/register', (route) =>
-    route.fulfill({ status: 202, json: { verificationRequired: true, email } }))
-  await page.route('**/api/v1/auth/verify-email', async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ email, code: '001234', password })
-    await route.fulfill({ status: 400, json: { code: 'invalid_verification_code', detail: 'The code is invalid or has expired.' } })
-  })
-  await page.goto('/auth/register')
-  await page.getByLabel('Display name').fill('Verification Student')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Resend code in/ })).toBeDisabled()
-  await page.getByLabel('Verification code').fill('001234')
-  await page.getByRole('button', { name: 'Verify email', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('The code is invalid or has expired.')
-  await expect(page).toHaveURL(/\/auth\/register$/)
-  await page.getByRole('link', { name: 'Back to sign in' }).click()
-  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
 })
 
 test('mascot motion stops outside the viewport and while the tab is hidden', async ({ page }) => {

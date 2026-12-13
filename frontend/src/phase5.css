@@ -138,12 +138,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, te
 .auth-form > p { font-size: .98rem; max-width: 38ch; }
 .auth-form > :is(form, .stack) { margin-top: clamp(19px, 3vw, 32px); }
 .auth-form > form { gap: 15px; }
-.auth-google-wrap { display: grid; gap: 12px; margin-top: clamp(18px, 2.6vw, 28px); }
-.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 650; }
-.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.auth-google { display: flex; justify-content: center; min-height: 44px; }
-.auth-google iframe { max-width: 100%; }
-.auth-code-input { letter-spacing: .48em; font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 650; }
 .auth-form > form > .button { justify-self: stretch; min-height: 48px; justify-content: space-between; padding-inline: 17px; font-size: .89rem; }
 .auth-form label { font-weight: 680; }
 .auth-field { display: grid; gap: 6px; }

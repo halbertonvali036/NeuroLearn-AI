@@ -33,23 +33,9 @@ public static class AuthRoutes
             return await next(context);
         });
         posting.MapPost("/register", async (RegisterRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
-        {
-            var result = await service.Register(input, ct);
-            return result.Session is null
-                ? Results.Accepted(value: new VerificationPendingDto(true, result.Email))
-                : Send(http, settings, result.Session, StatusCodes.Status201Created);
-        });
+            Send(http, settings, await service.Register(input, ct), StatusCodes.Status201Created));
         posting.MapPost("/login", async (LoginRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
             Send(http, settings, await service.Login(input, ct)));
-        posting.MapPost("/verify-email", async (VerifyEmailRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
-            Send(http, settings, await service.VerifyEmail(input, ct))).RequireRateLimiting("verification");
-        posting.MapPost("/resend-verification", async (ForgotRequest input, Sessions service, CancellationToken ct) =>
-        {
-            await service.ResendVerification(input.Email, ct);
-            return Results.Accepted(value: new { message = "If the account needs verification, a new code is on its way." });
-        }).RequireRateLimiting("verification");
-        posting.MapPost("/google", async (GoogleSignInRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
-            Send(http, settings, await service.GoogleSignIn(input.Credential, ct))).RequireRateLimiting("verification");
         posting.MapPost("/refresh", async (Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
         {
             try { return Send(http, settings, await service.Refresh(http.Request.Cookies[settings.Name], ct)); }
