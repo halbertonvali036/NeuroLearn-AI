@@ -105,7 +105,9 @@ redirect URI, no authorization-code exchange and no client secret to store.
    when you're ready for public sign-in. This flow uses only basic identity (`openid`, email, and profile).
 3. In **Google Auth Platform → Clients → Create client**, choose **Web application**.
    - **Authorized JavaScript origins** (exact scheme + host + port, no path, no trailing slash):
-     - `http://localhost:5173` for local development. Run both the local frontend and API on `localhost` so refresh cookies work.
+     - `http://localhost` and `http://localhost:5173` for local development, per the
+       [Google setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+       Run both the local frontend and API on `localhost` so refresh cookies work.
      - `https://neurolearn-ai-nine.vercel.app` for the current production alias
      - any future custom domain, added at the same time it is attached
    - **Authorized redirect URIs**: none required for this flow. Add them only if the app later switches to
