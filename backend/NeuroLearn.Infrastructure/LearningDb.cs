@@ -12,6 +12,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
     public DbSet<UserProfile> Profiles => Set<UserProfile>();
     public DbSet<UserPreferences> Preferences => Set<UserPreferences>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<EmailCode> EmailCodes => Set<EmailCode>();
     public DbSet<Subject> Subjects => Set<Subject>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Concept> Concepts => Set<Concept>();
@@ -51,12 +52,18 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
     public DbSet<AdminAuditLog> AdminAudit => Set<AdminAuditLog>();
 
-    public async Task<IDbContextTransaction> LockOwner(Guid owner, CancellationToken ct)
+    public Task<IDbContextTransaction> LockOwner(Guid owner, CancellationToken ct) =>
+        BeginLockedTransaction(owner.ToString(), ct);
+
+    internal Task LockTransaction(string key, CancellationToken ct) =>
+        Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+
+    internal async Task<IDbContextTransaction> BeginLockedTransaction(string key, CancellationToken ct)
     {
         var transaction = await Database.BeginTransactionAsync(ct);
         try
         {
-            await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({owner.ToString()}, 0))", ct);
+            await LockTransaction(key, ct);
             return transaction;
         }
         catch
@@ -79,13 +86,14 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
         b.Entity<UserProfile>().HasOne<User>().WithOne().HasForeignKey<UserProfile>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<UserPreferences>().HasKey(x => x.UserId);
         b.Entity<UserPreferences>().HasOne<User>().WithOne().HasForeignKey<UserPreferences>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-        Own<RefreshToken>(); Own<Subject>(); Own<Mastery>(); Own<MasterySample>(); Own<Assessment>(); Own<Attempt>();
+        Own<RefreshToken>(); Own<EmailCode>(); Own<Subject>(); Own<Mastery>(); Own<MasterySample>(); Own<Assessment>(); Own<Attempt>();
         Own<StudyTask>(); Own<LearningActivity>(); Own<LearningGoal>(); Own<StudyAvailability>(); Own<Deck>(); Own<CardReview>();
         Own<FocusSession>(); Own<Notification>(); Own<AuditEvent>(); Own<LearningDocument>(); Own<TutorConversation>();
         Own<AiRequest>(); Own<Classroom>();
 
         b.Entity<RefreshToken>().HasIndex(x => x.Hash).IsUnique();
         b.Entity<RefreshToken>().HasIndex(x => new { x.OwnerId, x.Family, x.ExpiresAt });
+        b.Entity<EmailCode>().HasIndex(x => new { x.OwnerId, x.Purpose }).IsUnique();
         b.Entity<Subject>().HasIndex(x => new { x.OwnerId, x.Name }).IsUnique();
         b.Entity<Topic>().HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Topic>().HasIndex(x => new { x.SubjectId, x.Name }).IsUnique();
