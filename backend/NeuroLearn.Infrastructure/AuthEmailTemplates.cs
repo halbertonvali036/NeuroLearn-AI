@@ -61,12 +61,16 @@ public static class AuthEmailTemplates
             "Bu e-posta, bu adresle bir NeuroLearn AI hesabı oluşturulduğu için gönderildi.")
     };
 
-    private static Copy CopyFor(string? language) =>
-        Copies.TryGetValue(language ?? "", out var copy) ? copy : Copies["en"];
+    private static string Language(string? requested)
+    {
+        var locale = requested?.ToLowerInvariant();
+        return locale is "az" or "tr" ? locale : "en";
+    }
 
     public static EmailMessage Verification(string email, string code, string? language)
     {
-        var copy = CopyFor(language);
+        var locale = Language(language);
+        var copy = Copies[locale];
         var safeCode = WebUtility.HtmlEncode(code);
         var body = $"""
             <p style="margin:0 0 18px;color:#332a4d;font-size:16px;line-height:24px">{Html(copy.VerifyIntro)}</p>
@@ -76,13 +80,14 @@ public static class AuthEmailTemplates
             <p style="margin:0 0 8px;color:#5c5375;font-size:14px;line-height:22px">{Html(copy.VerifyExpiry)}</p>
             <p style="margin:0;color:#8a82a0;font-size:13px;line-height:21px">{Html(copy.VerifyIgnore)}</p>
             """;
-        return new(email, copy.VerifySubject, Wrap("en", copy.VerifyHeading, copy.VerifySubject, body, copy.Footer),
+        return new(email, copy.VerifySubject, Wrap(locale, copy.VerifyHeading, copy.VerifySubject, body, copy.Footer),
             Plain(copy.VerifyHeading, copy.VerifyIntro, $"    {code}", copy.VerifyExpiry, copy.VerifyIgnore, copy.Footer));
     }
 
     public static EmailMessage PasswordReset(string email, string link, string? language)
     {
-        var copy = CopyFor(language);
+        var locale = Language(language);
+        var copy = Copies[locale];
         var href = WebUtility.HtmlEncode(link);
         var body = $"""
             <p style="margin:0 0 22px;color:#332a4d;font-size:16px;line-height:24px">{Html(copy.ResetIntro)}</p>
@@ -92,7 +97,7 @@ public static class AuthEmailTemplates
             <p style="margin:0 0 18px;color:#8a82a0;font-size:12px;line-height:20px;word-break:break-all">{href}</p>
             <p style="margin:0;color:#8a82a0;font-size:13px;line-height:21px">{Html(copy.ResetIgnore)}</p>
             """;
-        return new(email, copy.ResetSubject, Wrap("en", copy.ResetHeading, copy.ResetSubject, body, copy.Footer),
+        return new(email, copy.ResetSubject, Wrap(locale, copy.ResetHeading, copy.ResetSubject, body, copy.Footer),
             Plain(copy.ResetHeading, copy.ResetIntro, "", copy.ResetButton + ": " + link, copy.ResetExpiry, copy.ResetRevoked,
                 copy.ResetIgnore, copy.Footer));
     }
@@ -105,7 +110,7 @@ public static class AuthEmailTemplates
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1fb">
         <tr><td align="center" style="padding:36px 16px">
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e6ddf7;border-radius:18px;overflow:hidden">
-        <tr><td style="background:linear-gradient(135deg,#2f1557 0%,#5b2fae 55%,#7b4ae0 100%);padding:26px 30px">
+        <tr><td style="background-color:#5b2fae;background-image:linear-gradient(135deg,#2f1557 0%,#5b2fae 55%,#7b4ae0 100%);padding:26px 30px">
           <div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.3px">NeuroLearn AI</div>
           <div style="color:#d9c9ff;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;margin-top:6px">Team Inception &middot; Ryze Hacks 2026</div>
         </td></tr>

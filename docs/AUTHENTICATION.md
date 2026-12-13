@@ -77,7 +77,7 @@ otherwise the new login gate would lock out the entire existing user base. Apply
 revision starts serving traffic, following the project rule that startup never migrates silently:
 
 From `backend/`, run `dotnet tool restore` and generate the SQL with
-`dotnet ef migrations script 20261212233403_AdminPanel 20261213200402_Authentication --project NeuroLearn.Infrastructure --startup-project NeuroLearn.API`.
+`dotnet ef migrations script 20261212233403_AdminPanel 20261213200402_Authentication --idempotent --project NeuroLearn.Infrastructure --startup-project NeuroLearn.API`.
 Back up the database, inspect the script, and apply it from an authorized migration environment that can reach the
 Railway database. The equivalent EF command is
 `dotnet ef database update --project NeuroLearn.Infrastructure --startup-project NeuroLearn.API` with the release

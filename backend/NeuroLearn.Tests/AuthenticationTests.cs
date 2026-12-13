@@ -29,6 +29,20 @@ public sealed class AuthenticationTests
     private static readonly string Password = $"Test-{Guid.NewGuid():N}-16";
     private static readonly string Files = Path.Combine(Path.GetTempPath(), "neurolearn-auth-tests", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("en", "Your NeuroLearn verification code", "Reset your NeuroLearn password")]
+    [InlineData("az", "NeuroLearn təsdiq kodunuz", "NeuroLearn şifrənizi sıfırlayın")]
+    [InlineData("tr", "NeuroLearn doğrulama kodunuz", "NeuroLearn şifrenizi sıfırlayın")]
+    public void AuthEmailsMatchTheRecipientsLanguage(string language, string verificationSubject, string resetSubject)
+    {
+        var verification = AuthEmailTemplates.Verification("student@example.test", "123456", language);
+        var reset = AuthEmailTemplates.PasswordReset("student@example.test", "https://app.example.test/auth/reset", language);
+        Assert.Equal(verificationSubject, verification.Subject);
+        Assert.Equal(resetSubject, reset.Subject);
+        Assert.Contains($"<html lang=\"{language}\">", verification.Html);
+        Assert.Contains($"<html lang=\"{language}\">", reset.Html);
+    }
+
     [PostgresFact]
     public async Task NewRegistrationsRequireTheEmailedCodeBeforeAnySessionExists()
     {

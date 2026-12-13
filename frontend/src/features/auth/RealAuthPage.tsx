@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button, ErrorState, Pill } from '../../components/ui'
+import { usePublicAppearance } from '../../app/preferences'
 import { useApp } from '../../app/store'
 import { HttpProblem, http } from '../../services/http'
 import { homePathFor } from '../../services/roles'
@@ -11,7 +12,8 @@ import { GoogleButton } from './GoogleButton'
 
 export default function RealAuthPage() {
   const { page } = useParams()
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const publicLanguage = usePublicAppearance((state) => state.preferences.language)
   const location = useLocation()
   const navigate = useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -44,12 +46,12 @@ export default function RealAuthPage() {
   }, [resendUntil, now])
   const resendIn = Math.max(0, Math.ceil((resendUntil - now) / 1000))
 
-  function signedIn(account: Awaited<ReturnType<typeof http.login>>) {
+  async function signedIn(account: Awaited<ReturnType<typeof http.login>>) {
     useApp.getState().signedOut()
     const destination = homePathFor(account)
     // Administrators land straight in the panel; student and teacher
     // workspaces load their own dashboard data first.
-    if (destination !== '/admin') void useApp.getState().refresh()
+    if (destination !== '/admin') await useApp.getState().refresh()
     navigate(destination, { replace: true, state: { greeted: true } })
   }
 
@@ -69,7 +71,7 @@ export default function RealAuthPage() {
         useApp.getState().signedOut()
         navigate('/auth/login', { replace: true, state: { passwordReset: true } })
       } else if (register) {
-        const result = await http.register(email, password, String(data.get('name')), i18n.resolvedLanguage)
+        const result = await http.register(email, password, String(data.get('name')), publicLanguage)
         if ('verificationRequired' in result) {
           setVerification({ email: result.email, password })
           setResendUntil(Date.now() + 60_000)
@@ -77,9 +79,9 @@ export default function RealAuthPage() {
           setMessage('If this address needs verification, check your email for a code. Already registered? Sign in or reset your password.')
           return
         }
-        signedIn(result)
+        await signedIn(result)
       } else {
-        signedIn(await http.login(email, password))
+        await signedIn(await http.login(email, password))
       }
     } catch (failure) {
       if (failure instanceof HttpProblem && failure.code === 'email_verification_required') {
@@ -97,7 +99,7 @@ export default function RealAuthPage() {
     if (pending || !verification || code.length !== 6) return
     setPending(true)
     setError('')
-    try { signedIn(await http.verifyEmail(verification.email, code, verification.password)) }
+    try { await signedIn(await http.verifyEmail(verification.email, code, verification.password)) }
     catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The request could not be completed.')
     }
@@ -121,7 +123,7 @@ export default function RealAuthPage() {
     setPending(true)
     setError('')
     setInvalid(false)
-    try { signedIn(await http.google(credential)) }
+    try { await signedIn(await http.google(credential)) }
     catch (failure) { setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) }
     finally { setPending(false) }
   }
