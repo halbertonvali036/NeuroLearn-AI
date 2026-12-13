@@ -60,6 +60,13 @@ public static class AuthRoutes
             await service.ChangePassword(http.User.Owner(), input, ct);
             return Remove(http, settings);
         }).RequireAuthorization();
+        posting.MapGet("/sessions", async (HttpContext http, Sessions service, CancellationToken ct) =>
+            new SessionsSummaryDto(await service.ActiveSessionCount(http.User.Owner(), ct))).RequireAuthorization();
+        posting.MapPost("/sessions/revoke-others", async (HttpContext http, Sessions service, CancellationToken ct) =>
+        {
+            await service.RevokeOtherSessions(http.User.Owner(), http.User.Family(), ct);
+            return new SessionsSummaryDto(await service.ActiveSessionCount(http.User.Owner(), ct));
+        }).RequireAuthorization();
         posting.MapPost("/forgot-password", async (ForgotRequest input, Sessions service, CancellationToken ct) =>
         {
             await service.Forgot(input.Email, ct);

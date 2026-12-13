@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, ErrorState, Pill } from '../../components/ui'
 import { useApp } from '../../app/store'
+import { usePublicAppearance } from '../../app/preferences'
 import { http } from '../../services/http'
 import { homePathFor } from '../../services/roles'
 import { useAuthMascot } from './authMascot'
@@ -11,6 +12,7 @@ import { useAuthMascot } from './authMascot'
 export default function RealAuthPage() {
   const { page } = useParams()
   const { t } = useTranslation()
+  const publicLanguage = usePublicAppearance((state) => state.preferences.language)
   const navigate = useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
   const [pending, setPending] = useState(false)
@@ -48,7 +50,22 @@ export default function RealAuthPage() {
         const destination = homePathFor(account)
         // Administrators land straight in the panel; student and teacher
         // workspaces load their own dashboard data first.
-        if (destination !== '/admin') await useApp.getState().refresh()
+        if (destination !== '/admin') {
+          await useApp.getState().refresh()
+          // A brand-new account always starts at the server default ("en"); carry over a language the visitor
+          // deliberately picked pre-auth on the landing page. Only on register, never on login - an existing
+          // user's own saved preference must never be silently overwritten by whatever a shared device happens
+          // to have selected on the public site.
+          if (register) {
+            const workspace = useApp.getState().workspace
+            if (publicLanguage !== workspace.preferences.language) {
+              try {
+                await http.preferences({ ...workspace.preferences, language: publicLanguage })
+                await useApp.getState().refresh()
+              } catch { /* Best-effort - the account still works fine in the server default language. */ }
+            }
+          }
+        }
         navigate(destination, { replace: true, state: { greeted: true } })
       }
     } catch (failure) { setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) }

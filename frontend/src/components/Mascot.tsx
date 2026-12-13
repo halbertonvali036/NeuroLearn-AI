@@ -3,12 +3,16 @@ import './mascot.css'
 
 export type MascotState = 'idle' | 'reading' | 'attention' | 'privacy' | 'thinking' | 'loading' | 'greeting' | 'celebrating' | 'error' | 'sleeping' | 'focus' | 'declining'
 
-export default function Mascot({ state = 'idle', tracking = false, paused = false, idleRoam = false }: {
+export default function Mascot({ state = 'idle', tracking = false, paused = false, idleRoam = false, pageTurns = false }: {
   state?: MascotState; tracking?: boolean; paused?: boolean
   /** Opt-in only (default false, every existing call site is unaffected): occasional small glances
    * while idle and not actively being pointer-tracked, reusing the same aim/interpolation the real
    * pointer-tracking already drives - never a separate fake animation path. */
   idleRoam?: boolean
+  /** Opt-in only (default false): every 25-45s while idle, plays a one-shot look-down/hand-to-page/turn/
+   * hand-back sequence across the mascot's already-independent head, hand and page parts (see mascot.css
+   * mascot-turn-* keyframes) - layered on top of, and distinct from, the existing continuous page flutter. */
+  pageTurns?: boolean
 }) {
   const id = useId()
   const root = useRef<SVGSVGElement>(null)
@@ -62,6 +66,17 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
         aim((Math.random() - .5) * 4.5, (Math.random() - .5) * 2.4)
       }, 4200 + Math.random() * 2600)
     }
+    let turnTimer = 0
+    const turnDuration = 3400
+    const turnPages = () => {
+      turnTimer = window.setTimeout(() => {
+        if (moving()) {
+          svg.dataset.turning = 'true'
+          window.setTimeout(() => { delete svg.dataset.turning }, turnDuration)
+        }
+        turnPages()
+      }, 25_000 + Math.random() * 20_000)
+    }
     const sync = () => {
       svg.dataset.active = String(moving())
       if (moving()) return
@@ -82,6 +97,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       window.addEventListener('blur', reset)
       if (idleRoam) roam()
     }
+    if (pageTurns && state === 'idle') turnPages()
     document.addEventListener('visibilitychange', sync)
     reduced.addEventListener('change', sync)
     sync()
@@ -89,6 +105,8 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       observer.disconnect()
       cancelAnimationFrame(frame)
       window.clearTimeout(roamTimer)
+      window.clearTimeout(turnTimer)
+      delete svg.dataset.turning
       x = y = 0
       paint()
       window.removeEventListener('pointermove', onPointer)
@@ -97,7 +115,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       document.removeEventListener('visibilitychange', sync)
       reduced.removeEventListener('change', sync)
     }
-  }, [idleRoam, paused, state, tracking])
+  }, [idleRoam, pageTurns, paused, state, tracking])
 
   return <svg ref={root} viewBox="0 0 400 380" className="mascot" data-state={state} aria-hidden="true" focusable="false">
     <defs>

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../../app/store'
-import Mascot from '../../components/Mascot'
+import Mascot, { type MascotState } from '../../components/Mascot'
 import { MascotStage } from '../../components/MascotStage'
 import { StudyChart } from '../../components/StudyChart'
 import { SubjectGlyph } from '../../components/SubjectGlyph'
@@ -25,12 +25,14 @@ export default function OverviewPage() {
   const workspace = useWorkspace()
   const metrics = learningMetrics(workspace)
   const location = useLocation()
-  const [celebrating, setCelebrating] = useState(() => location.state?.greeted === true)
+  // Celebrating (fresh sign-in/sign-up) or a brief greeting wave, then settles into idle for the rest of the
+  // visit - idle is what enables pointer tracking, occasional glances and the book page-turn below.
+  const [pose, setPose] = useState<MascotState>(() => location.state?.greeted === true ? 'celebrating' : 'greeting')
   useEffect(() => {
-    if (!celebrating) return
-    const timer = window.setTimeout(() => setCelebrating(false), 1100)
+    if (pose === 'idle') return
+    const timer = window.setTimeout(() => setPose('idle'), pose === 'celebrating' ? 1100 : 2200)
     return () => window.clearTimeout(timer)
-  }, [celebrating])
+  }, [pose])
   const server = useQuery({
     queryKey: ['dashboard', workspace.assessments[0]?.id, workspace.study[0]?.id, workspace.tasks, workspace.concepts, workspace.preferences.timeZone],
     enabled: backendMode, queryFn: async (): Promise<OverviewDashboard> => http.dashboard(),
@@ -97,7 +99,7 @@ export default function OverviewPage() {
           <Link className="text-link hero-text-link" to="/app/planner">{t('Open study plan')} <ArrowUpRight size={15}/></Link>
         </div>
       </div>
-      <div className="dashboard-mascot"><MascotStage state={celebrating ? 'celebrating' : 'greeting'} paused={workspace.preferences.motion}/></div>
+      <div className="dashboard-mascot"><MascotStage state={pose} tracking idleRoam pageTurns paused={workspace.preferences.motion}/></div>
     </section>
 
     <div className="metric-grid">{stats.map(({ title, value, detail, tone, icon: Icon }) => <Panel className="metric-tile" key={title}>

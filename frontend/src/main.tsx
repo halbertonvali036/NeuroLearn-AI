@@ -79,7 +79,8 @@ function App() {
     // untouched would let the student preference overwrite it on every navigation.
     if (adminRoute) return
     const root = document.documentElement
-    root.classList.toggle('dark', preferences.theme === 'dark')
+    const systemPrefersDark = () => window.matchMedia('(prefers-color-scheme: dark)').matches
+    root.classList.toggle('dark', preferences.theme === 'dark' || (preferences.theme === 'system' && systemPrefersDark()))
     root.classList.toggle('high-contrast', 'contrast' in preferences && preferences.contrast === true)
     root.classList.toggle('reduce-motion', preferences.motion)
     root.classList.toggle('reading-spacing', 'spacing' in preferences && preferences.spacing === true)
@@ -87,6 +88,13 @@ function App() {
     root.lang = preferences.language
     void i18n.changeLanguage(preferences.language)
   }, [preferences, adminRoute])
+  useEffect(() => {
+    if (adminRoute || preferences.theme !== 'system') return
+    const query = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => document.documentElement.classList.toggle('dark', query.matches)
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [adminRoute, preferences.theme])
   useEffect(() => { window.scrollTo(0, 0) }, [location.pathname])
   useEffect(() => {
     if (!notice) return

@@ -4,16 +4,17 @@ const frameInterval = 1000 / 30
 const starCount = 92
 const turn = Math.PI * 2
 const wavelength = 288
-const trailSpeed = 0.72
+// Reduced ~55% from the original 0.72/96 to read as a calm, premium drift rather than a fast-moving animation.
+const trailSpeed = 0.32
 const pulseSpacing = 236
-const pulseSpeed = 96
+const pulseSpeed = 43
 const pulseLength = 78
-const trailColors = ['#2563FF', '#38BDF8', '#6366F1']
+const trailColors = ['#7928E8', '#A855F7', '#C084FC']
 const glowStrokes = [
-  { weight: 24, opacity: 0.09 },
-  { weight: 11, opacity: 0.17 },
-  { weight: 4, opacity: 0.29 },
-  { weight: 1.45, opacity: 0.87 },
+  { weight: 24, opacity: 0.1 },
+  { weight: 11, opacity: 0.19 },
+  { weight: 4, opacity: 0.32 },
+  { weight: 1.45, opacity: 0.92 },
 ]
 
 function createStars() {
@@ -66,7 +67,7 @@ function drawTrails(context: CanvasRenderingContext2D, width: number, height: nu
       const gradient = context.createLinearGradient(0, start, 0, end)
       gradient.addColorStop(0, `${color}00`)
       gradient.addColorStop(0.53, `${color}90`)
-      gradient.addColorStop(0.84, '#e9f8ff')
+      gradient.addColorStop(0.84, '#f5f0ff')
       gradient.addColorStop(1, `${color}00`)
       traceTrail(context, xAt, start, end)
       context.strokeStyle = gradient

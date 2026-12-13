@@ -33,6 +33,13 @@
 .mascot[data-active="true"][data-state="greeting"] .mascot-head-float { animation: mascot-hello .65s cubic-bezier(.2,.75,.3,1) both, mascot-breathe 5.4s .65s ease-in-out infinite; }
 .mascot[data-active="true"][data-state="declining"] .mascot-head { animation: mascot-decline 2.6s cubic-bezier(.36,.05,.19,1) both; }
 .mascot[data-active="true"]:is([data-state="greeting"], [data-state="celebrating"]) .right-hand { animation: mascot-wave .85s ease-in-out both; }
+/* Occasional book page-turn (Mascot.tsx's pageTurns prop): head dips to look at the book, the hand moves to the
+   page, the page turns, the hand returns, then idle resumes - three parts animated independently, not a single
+   whole-image rotation. Deliberately overrides (not blends with) the continuous idle breathe/page-flutter for
+   its one-shot duration via higher selector specificity; both resume automatically once data-turning is removed. */
+.mascot[data-active="true"][data-state="idle"][data-turning="true"] .mascot-head-float { animation: mascot-turn-head 3.4s ease-in-out; }
+.mascot[data-active="true"][data-state="idle"][data-turning="true"] .right-hand { animation: mascot-turn-hand 3.4s ease-in-out; }
+.mascot[data-active="true"][data-state="idle"][data-turning="true"] .mascot-page { animation: mascot-turn-page 3.4s ease-in-out; }
 .mascot[data-active="true"][data-state="celebrating"] .mascot-sparks { animation: mascot-spark .85s ease-out both; }
 .mascot[data-active="true"] .mascot-status-lights > circle { animation: mascot-dots 1.6s ease-in-out infinite alternate; }
 .mascot[data-active="true"] .mascot-status-lights > circle:nth-child(2) { animation-delay: .18s; }
@@ -56,6 +63,9 @@
   100% { rotate: 0deg; }
 }
 @keyframes mascot-wave { 32% { translate: -3px -10px; rotate: -13deg; } 63% { translate: -2px -6px; rotate: -7deg; } }
+@keyframes mascot-turn-head { 0%, 100% { translate: 0 0; rotate: 0deg; } 18%, 52% { translate: 0 4px; rotate: 2.5deg; } }
+@keyframes mascot-turn-hand { 0%, 10%, 100% { translate: 0 0; rotate: 0deg; } 32%, 54% { translate: -5px 7px; rotate: -11deg; } 78% { translate: 0 0; rotate: 0deg; } }
+@keyframes mascot-turn-page { 0%, 26%, 100% { scale: 1; rotate: 0deg; } 44% { scale: .5 1.45; rotate: -15deg; } 60% { scale: 1 1; rotate: 0deg; } }
 @keyframes mascot-spark { from { opacity: 0; translate: 0 9px; } 44% { opacity: 1; } to { opacity: .5; translate: 0 -5px; } }
 @keyframes mascot-dots { to { opacity: .28; } }
 .mascot-stage { position: relative; isolation: isolate; display: grid; place-items: center; min-width: 0; }

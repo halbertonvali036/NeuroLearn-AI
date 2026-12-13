@@ -88,6 +88,25 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         new(user.Id, await db.Profiles.AsNoTracking().Where(p => p.UserId == user.Id).Select(p => p.Name).SingleAsync(ct),
             (await users.GetRolesAsync(user)).Order().ToArray());
 
+    /// <summary>Active, non-revoked, non-expired refresh-token families for this account. Device/browser detail
+    /// isn't tracked on RefreshToken today, so this is a count, not a per-device list.</summary>
+    public Task<int> ActiveSessionCount(Guid owner, CancellationToken ct) =>
+        db.RefreshTokens.CountAsync(r => r.OwnerId == owner && r.RevokedAt == null && r.ExpiresAt > Now, ct);
+
+    /// <summary>Revokes every session except the caller's own current one - "sign out everywhere else" without
+    /// logging the caller out. Distinct from Logout(owner, null), which also ends the current session.</summary>
+    public async Task<int> RevokeOtherSessions(Guid owner, Guid currentFamily, CancellationToken ct)
+    {
+        await using var transaction = await db.LockOwner(owner, ct);
+        var count = await db.RefreshTokens
+            .Where(r => r.OwnerId == owner && r.Family != currentFamily && r.RevokedAt == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(r => r.RevokedAt, Now), ct);
+        if (count > 0) Audit(owner, "auth.revokeOtherSessions");
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return count;
+    }
+
     public async Task Logout(Guid owner, Guid? family, CancellationToken ct)
     {
         await using var transaction = await db.LockOwner(owner, ct);

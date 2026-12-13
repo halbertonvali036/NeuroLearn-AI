@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, CirclePause, CirclePlay, Languages, Moon, Sun } from 'lucide-react'
+import { ArrowLeft, BookOpen, Languages, Moon, Sun } from 'lucide-react'
 import { useCallback, useState, type FocusEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
@@ -30,11 +30,13 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   const response = reaction?.key === location.key ? reaction.state : 'idle'
   const pose = focus === 'privacy' ? 'privacy' : response === 'idle' ? focus ?? 'idle' : response
   const Theme = preferences.theme === 'dark' ? Sun : Moon
-  const Motion = preferences.motion ? CirclePlay : CirclePause
   return <main className="auth-experience">
     <section className="auth-atelier" aria-label="NeuroLearn AI">
       <div className="auth-atelier-top"><Brand /><span>RYZE HACKS 2026</span></div>
-      <div className="auth-stage"><MascotStage state={pose} tracking paused={preferences.motion} /></div>
+      {/* No manual play/pause control here - the mascot animates automatically and still honors the OS-level
+          prefers-reduced-motion signal internally (see Mascot.tsx), it's just no longer a user-facing toggle
+          on this page. */}
+      <div className="auth-stage"><MascotStage state={pose} tracking /></div>
       <div className="auth-brand-copy">
         <p className="eyebrow"><BookOpen size={15} /> {t('Your learning companion')}</p>
         <p className="auth-tagline">{t('Learn smarter.')} <em>{t('Grow faster.')}</em></p>
@@ -51,7 +53,6 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             </select>
           </label>
           <Button size="icon" variant="ghost" aria-label={t('Toggle theme')} aria-pressed={preferences.theme === 'dark'} onClick={() => set({ theme: preferences.theme === 'dark' ? 'light' : 'dark' })}><Theme size={18}/></Button>
-          <Button size="icon" variant="ghost" aria-label={t('Reduced motion')} aria-pressed={preferences.motion} onClick={() => set({ motion: !preferences.motion })}><Motion size={18}/></Button>
         </div>
       </header>
       <div className="auth-form-slot" onFocusCapture={(event) => updateAttention(event.target)} onBlurCapture={(event) => updateAttention(event.relatedTarget)}>

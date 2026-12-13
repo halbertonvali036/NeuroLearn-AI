@@ -28,6 +28,12 @@ public sealed class UserPreferences
     public bool Motion { get; set; }
     public bool Spacing { get; set; }
     public bool Notifications { get; set; } = true;
+    public bool StudyReminders { get; set; } = true;
+    public bool ExamReminders { get; set; } = true;
+    public bool PlanNotifications { get; set; } = true;
+    public bool Announcements { get; set; } = true;
+    public int PreferredStudyMinutes { get; set; } = 25;
+    public bool SidebarCompact { get; set; }
 }
 
 public sealed class RefreshToken : OwnedRecord

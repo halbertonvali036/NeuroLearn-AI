@@ -56,7 +56,11 @@ export function createFixture(date = new Date()): Workspace {
   const currentMastery = Object.fromEntries(concepts.map((concept) => [concept.id, concept.mastery]))
   return {
     profile: null,
-    preferences: { theme: 'light', language: 'en', font: 100, contrast: false, motion: false, spacing: false, notifications: true },
+    preferences: {
+      theme: 'light', language: 'en', font: 100, contrast: false, motion: false, spacing: false, notifications: true,
+      studyReminders: true, examReminders: true, planNotifications: true, announcements: true,
+      preferredStudyMinutes: 25, sidebarCompact: false,
+    },
     subjects: subjects.map((subject) => ({ ...subject })),
     concepts: concepts.map((concept) => ({ ...concept, prerequisites: [...concept.prerequisites] })),
     assessments: [

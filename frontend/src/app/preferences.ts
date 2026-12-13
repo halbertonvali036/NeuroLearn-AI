@@ -14,7 +14,7 @@ function readPublicAppearance(): PublicPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(publicKey) ?? '{}')
     return {
-      theme: saved.theme === 'light' ? 'light' : defaults.theme,
+      theme: saved.theme === 'light' || saved.theme === 'system' ? saved.theme : defaults.theme,
       language: languages.find(({ code }) => code === saved.language)?.code ?? defaults.language,
       motion: saved.motion === true,
     }
@@ -36,6 +36,10 @@ export function usePreferences() {
     if (backendMode) {
       const store = useApp.getState()
       const revision = getSessionRevision()
+      // Apply optimistically so controlled inputs (checkboxes, selects) don't visibly revert while the PUT
+      // and the subsequent workspace refresh are in flight - store.refresh() below reconciles with the
+      // server's saved value once it lands, so this is never left out of sync for long.
+      useApp.setState((current) => ({ workspace: { ...current.workspace, preferences: { ...current.workspace.preferences, ...change } } }))
       preferencesQueue = preferencesQueue.then(async () => {
         if (useApp.getState().session !== 'signedIn' || revision !== getSessionRevision()) return
         const preferences = await http.preferences({ ...useApp.getState().workspace.preferences, ...change })
