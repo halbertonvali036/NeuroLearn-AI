@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NeuroLearn.Application;
+using NeuroLearn.Domain;
 using NeuroLearn.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -488,6 +489,196 @@ public sealed class PostgresTests
     }
 
     [PostgresFact]
+    public async Task AdminEndpointsRejectStudentsAndAcceptOnlySeededAdministrativeRoles()
+    {
+        await using var factory = await Factory();
+        using var student = Client(factory);
+        Authenticate(student, (await Register(student)).Body);
+
+        // Public registration ignores the role field in the request: a self-declared "Administrator" is still a Student.
+        using var denied = await student.SendAsync(Message("GET", "/admin/overview"));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var deniedUsers = await student.SendAsync(Message("GET", "/admin/users"));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedUsers.StatusCode);
+
+        using var anonymous = Client(factory);
+        using var unauthorized = await anonymous.SendAsync(Message("GET", "/admin/overview"));
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task AdministratorCannotEscalatePrivilegesOrChangePlatformSettingsButSuperAdminCan()
+    {
+        await using var factory = await Factory();
+        using var super = Client(factory);
+        var superRegistration = await Register(super);
+        await GrantRole(factory, superRegistration.Email, "SuperAdmin");
+        var superToken = await Login(super, superRegistration.Email);
+        Authenticate(super, superToken);
+
+        using var administrator = Client(factory);
+        var administratorRegistration = await Register(administrator);
+        await GrantRole(factory, administratorRegistration.Email, "Administrator");
+        Authenticate(administrator, await Login(administrator, administratorRegistration.Email));
+
+        using var student = Client(factory);
+        var studentRegistration = await Register(student);
+        var studentId = studentRegistration.Body.GetProperty("account").GetProperty("userId").GetGuid();
+        Authenticate(student, studentRegistration.Body);
+
+        using var overview = await administrator.SendAsync(Message("GET", "/admin/overview"));
+        Assert.Equal(HttpStatusCode.OK, overview.StatusCode);
+
+        // An Administrator cannot promote anybody to Administrator/SuperAdmin - only a SuperAdmin may.
+        using var escalation = await administrator.SendAsync(Message("PUT", $"/admin/users/{studentId}/roles",
+            new { roles = new[] { "Student", "Administrator" } }));
+        Assert.Equal(HttpStatusCode.Forbidden, escalation.StatusCode);
+
+        // Nor can an Administrator edit platform settings or delete accounts.
+        using var settings = await administrator.SendAsync(Message("PUT", "/admin/settings",
+            new { values = new Dictionary<string, string> { ["Platform.SupportEmail"] = "help@example.test" } }));
+        Assert.Equal(HttpStatusCode.Forbidden, settings.StatusCode);
+        using var deletion = await administrator.SendAsync(Message("DELETE", $"/admin/users/{studentId}"));
+        Assert.Equal(HttpStatusCode.Forbidden, deletion.StatusCode);
+
+        // A SuperAdmin may grant Teacher (a non-admin role) and record an audit entry.
+        await Call(super, "PUT", $"/admin/users/{studentId}/roles", new { roles = new[] { "Student", "Teacher" } });
+        var audit = await Call(super, "GET", "/admin/audit?action=user.rolesChanged&limit=20");
+        Assert.True(audit.Body.GetProperty("total").GetInt32() >= 1);
+
+        var settingsUpdate = await Call(super, "PUT", "/admin/settings",
+            new { values = new Dictionary<string, string> { ["Platform.SupportEmail"] = "help@example.test" } });
+        Assert.Contains(settingsUpdate.Body.EnumerateArray(), item =>
+            item.GetProperty("key").GetString() == "Platform.SupportEmail" &&
+            item.GetProperty("value").GetString() == "help@example.test");
+
+        // SuperAdmins cannot delete the account they are signed in with.
+        var superId = superToken.GetProperty("account").GetProperty("userId").GetGuid();
+        using var selfDeletion = await super.SendAsync(Message("DELETE", $"/admin/users/{superId}"));
+        Assert.Equal(HttpStatusCode.BadRequest, selfDeletion.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task PublishingAnAnnouncementFansOutNotificationsAndFeedbackTriageIsAudited()
+    {
+        await using var factory = await Factory();
+        using var super = Client(factory);
+        var superRegistration = await Register(super);
+        await GrantRole(factory, superRegistration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, superRegistration.Email));
+
+        using var student = Client(factory);
+        Authenticate(student, (await Register(student)).Body);
+
+        // Students submit feedback through the normal authenticated workspace endpoint.
+        var feedback = await Call(student, "POST", "/feedback",
+            new { category = "content", subject = "Fictional feedback subject", message = "The planner example could be clearer.", rating = 4 });
+        var feedbackId = feedback.Body.GetProperty("id").GetGuid();
+
+        // The queue sees it, and a triage decision writes an audit row.
+        var queue = await Call(super, "GET", "/admin/feedback?status=open&limit=50");
+        Assert.Contains(queue.Body.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == feedbackId);
+        await Call(super, "PATCH", $"/admin/feedback/{feedbackId}", new { status = "resolved", adminNote = "Addressed in the help text." });
+        var triageAudit = await Call(super, "GET", "/admin/audit?action=feedback.updated&limit=20");
+        Assert.True(triageAudit.Body.GetProperty("total").GetInt32() >= 1);
+
+        var title = $"Fictional announcement {Guid.NewGuid():N}";
+        var created = await Call(super, "POST", "/admin/announcements",
+            new { title, body = "This is a fictional maintenance notice used by an automated test.", audience = "all" });
+        var announcementId = created.Body.GetProperty("id").GetGuid();
+        await Call(super, "POST", $"/admin/announcements/{announcementId}/publish");
+
+        // Delivery reuses the existing student notification endpoint rather than a parallel channel.
+        var notifications = await Call(student, "GET", "/notifications?limit=50");
+        Assert.Contains(notifications.Body.GetProperty("items").EnumerateArray(), item => item.GetProperty("title").GetString() == title);
+        var visible = await Call(student, "GET", "/announcements");
+        Assert.Contains(visible.Body.EnumerateArray(), item => item.GetProperty("id").GetGuid() == announcementId);
+
+        var published = await Call(super, "GET", "/admin/audit?action=announcement.published&limit=20");
+        Assert.True(published.Body.GetProperty("total").GetInt32() >= 1);
+    }
+
+    [PostgresFact]
+    public async Task AdminAiUsageReportsRecordedUsageAndNeverInventsCost()
+    {
+        await using var factory = await Factory();
+        using var super = Client(factory);
+        var registration = await Register(super);
+        await GrantRole(factory, registration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, registration.Email));
+
+        var usage = await Call(super, "GET", "/admin/ai/usage?days=30");
+        Assert.True(usage.Body.GetProperty("totalRequests").GetInt32() >= 0);
+        Assert.True(usage.Body.GetProperty("inputTokens").GetInt64() >= 0);
+        Assert.True(usage.Body.GetProperty("byDay").GetArrayLength() >= 0);
+        Assert.False(usage.Body.TryGetProperty("cost", out _));
+        Assert.False(usage.Body.TryGetProperty("estimatedCost", out _));
+    }
+
+    [PostgresFact]
+    public async Task EveryAdminReadEndpointTranslatesAndSucceedsForSuperAdmin()
+    {
+        await using var factory = await Factory();
+        using var super = Client(factory);
+        var registration = await Register(super);
+        await GrantRole(factory, registration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, registration.Email));
+
+        // A Teacher account makes the teachers endpoint exercise its real correlation subqueries instead of
+        // returning an empty list, which is where an untranslatable projection would otherwise hide.
+        using var teacher = Client(factory);
+        var teacherRegistration = await Register(teacher);
+        await GrantRole(factory, teacherRegistration.Email, "Teacher");
+
+        // Each of these is a real read endpoint; a projection EF Core cannot translate fails the whole request as a
+        // 500, so calling them all is the regression guard for the admin query layer.
+        string[] paths =
+        [
+            "/admin/context", "/admin/overview", "/admin/users?limit=10", "/admin/roles", "/admin/teachers",
+            "/admin/ai/usage?days=30", "/admin/documents", "/admin/health", "/admin/audit?limit=10",
+            "/admin/announcements?limit=10", "/admin/feedback?limit=10", "/admin/settings"
+        ];
+        foreach (var path in paths)
+        {
+            using var response = await super.SendAsync(Message("GET", path));
+            Assert.True(response.StatusCode == HttpStatusCode.OK,
+                $"{path} returned {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        }
+
+        var teachers = await Call(super, "GET", "/admin/teachers");
+        Assert.Contains(teachers.Body.EnumerateArray(), item => item.GetProperty("email").GetString() == teacherRegistration.Email);
+    }
+
+    [PostgresFact]
+    public async Task RegistrationSettingIsEnforcedByThePublicEndpointAndRestoredAfterwards()
+    {
+        await using var factory = await Factory();
+        using var super = Client(factory);
+        var registration = await Register(super);
+        await GrantRole(factory, registration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, registration.Email));
+
+        try
+        {
+            await Call(super, "PUT", "/admin/settings",
+                new { values = new Dictionary<string, string> { ["Registration.Enabled"] = "false" } });
+            using var closed = Client(factory);
+            using var rejected = await closed.SendAsync(Message("POST", "/auth/register",
+                new { email = $"{Guid.NewGuid():N}@example.test", password = Password, name = "Fictional Learner" }));
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        }
+        finally
+        {
+            await Call(super, "PUT", "/admin/settings",
+                new { values = new Dictionary<string, string> { ["Registration.Enabled"] = "true" } });
+        }
+
+        using var reopened = Client(factory);
+        var accepted = await Register(reopened);
+        Assert.NotNull(accepted.Body.GetProperty("accessToken").GetString());
+    }
+
+    [PostgresFact]
     public async Task GenerationAndExplanationEndpointsEnforceOwnershipAndErrorsNeverLeakInternalDetails()
     {
         var orchestrator = new ScriptedAiOrchestrator();
@@ -632,6 +823,24 @@ public sealed class PostgresTests
         var (body, cookie) = await Call(client, "POST", "/auth/register", new { email, Password, name = "Fictional Learner", role = "Administrator" });
         Assert.NotNull(cookie);
         return (body, email, cookie);
+    }
+
+    private static async Task<JsonElement> Login(HttpClient client, string email)
+    {
+        var (body, _) = await Call(client, "POST", "/auth/login", new { email, password = Password });
+        return body;
+    }
+
+    /// <summary>Grants a seeded role through the same UserManager the API uses, then revokes the current token so the
+    /// caller must sign in again and receive a token carrying the new role claim.</summary>
+    private static async Task GrantRole(WebApplicationFactory<Program> factory, string email, string role)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var user = await users.FindByEmailAsync(email);
+        Assert.NotNull(user);
+        Assert.True((await users.AddToRoleAsync(user!, role)).Succeeded);
+        await users.UpdateSecurityStampAsync(user!);
     }
 
     private static async Task<Guid> Subject(HttpClient client) =>

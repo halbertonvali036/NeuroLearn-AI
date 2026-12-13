@@ -1,0 +1,155 @@
+# Administration panel
+
+The administration panel is a separate real-mode interface mounted at `/admin`. It shares the existing ASP.NET Core
+API and PostgreSQL database with the student workspace but has its own layout, navigation, authentication gate,
+translations, theme and API client. No student page, route, mascot or landing-page design was changed to add it.
+
+## What it does
+
+| Page | Source of truth |
+| --- | --- |
+| Overview | Counts and averages from `AspNetUsers`, `Documents`, `Subjects`, `Concepts`, `Attempts`, `Mastery`, `Feedback`, `Announcements`, `RefreshTokens` and `AiRequests`. |
+| Users | Server-side paginated account list with role/status filters, per-account activity, role changes, suspension, session revocation and deletion. |
+| Roles & permissions | Seeded roles plus a static capability matrix that mirrors the backend policies and service-level checks. |
+| Teachers | Teacher-role accounts with real classroom, roster and assignment counts. |
+| AI management | Recorded request volume, failures, input/output tokens, model/provider/status breakdowns and provider readiness. |
+| Documents & learning | Aggregate document pipeline, intelligence/embedding health and recent processing failures. |
+| System health | Live process, PostgreSQL, migration, worker-backlog, private-storage and provider-readiness checks. |
+| Audit log | The persistent `AdminAudit` table, append-only and independent of user accounts. |
+| Announcements | Draft → publish → archive lifecycle. Publishing fans out ordinary notification rows. |
+| Feedback | Student/staff submissions and triage status. Submissions survive account deletion. |
+| Settings | Validated platform settings. Editing requires `SuperAdmin`. |
+
+The panel never estimates provider cost. AI pages state explicitly that cost tracking is not configured and report only
+the tokens recorded in `AiRequests`. Health checks never expose exception details, connection strings or secrets.
+
+## Roles and authorization
+
+Roles are seeded in the database and validated by ASP.NET Identity:
+
+- `Student` — created by every public registration. Public registration ignores any `role` field sent by the client.
+- `Teacher` — classroom owner. Cannot call administrative endpoints.
+- `Administrator` — administrative operations on non-admin accounts, content, announcements, feedback and monitoring.
+- `SuperAdmin` — everything an Administrator can do, plus managing administrator accounts, deleting accounts and
+  changing platform settings.
+
+Authorization is enforced twice:
+
+1. Route policies in `Program.cs`: `admin` requires `Administrator` or `SuperAdmin`; `superAdmin` requires `SuperAdmin`.
+2. Service checks in `AdminService`, so a misconfigured route still cannot escalate privileges. Admin-level target
+   accounts can only be changed by a `SuperAdmin`, and the account performing an action cannot change its own status,
+   delete itself or remove the last `SuperAdmin`.
+
+Administrative endpoints live under `/api/v1/admin/*`. The student-facing additions are
+`POST /api/v1/feedback` and `GET /api/v1/announcements`; both require an ordinary authenticated session.
+
+## One-time SuperAdmin provisioning
+
+There are no default credentials and no committed secrets. Bootstrap is an explicit operator command:
+
+1. Apply migrations so the `SuperAdmin` role exists.
+2. Register the person who will administer the platform through the normal registration flow. Registration always
+   creates a `Student`, which is safe: the account cannot reach `/admin` yet.
+3. Run the API once with the provisioning switch and the account email in configuration:
+
+   ```powershell
+   $env:Operations__SuperAdminEmail = 'operator@example.test'
+   dotnet run --project backend/NeuroLearn.API -- --provision-superadmin
+   ```
+
+The command refuses to run if any `SuperAdmin` already exists, if the account is missing or suspended, or if the role
+has not been seeded by migrations. It revokes the account's existing sessions by rotating the security stamp and writes
+a `superadmin.provisioned` row to `AdminAudit` with actor `operator`. Further administrators are managed inside the
+panel by an existing `SuperAdmin`; the operator command cannot be reused as a back door.
+
+## Platform settings
+
+`PlatformSettings` is a small, validated key/value table. Only the keys declared in `PlatformSettingCatalog` are
+accepted; unknown keys and invalid values are rejected.
+
+| Key | Effect |
+| --- | --- |
+| `Platform.Name` | Display name in the admin shell. |
+| `Platform.SupportEmail` | Escalation contact shown to administrators; may be empty. |
+| `Registration.Enabled` | When `false`, `Sessions.Register` rejects every public sign-up with `403`. |
+
+Settings edits are audited as `settings.updated` with the changed keys (never the values).
+
+## Audit trail
+
+`AdminAudit` records the action, target type/id, actor id/email, IP address, user agent, a JSON detail payload and a UTC
+timestamp. It deliberately has no foreign key to users: deleting or suspending an actor does not erase history.
+Actions currently recorded include role changes, suspension/activation, session revocation, account deletion,
+announcement lifecycle, feedback triage, settings updates and SuperAdmin provisioning.
+
+The per-owner `Audit` table remains the student activity stream; the admin overview uses it only for a real
+"active in the last 30 days" aggregate.
+
+## Database migration
+
+`20261212233403_AdminPanel` is additive:
+
+- creates `Announcements`, `Feedback`, `PlatformSettings` and `AdminAudit`;
+- inserts the `SuperAdmin` role;
+- adds indexes used by the overview, audit and feedback queries.
+
+It does not drop, rename or rewrite existing tables or rows. Apply it with the normal deployment migration step before
+starting an API version that uses the panel. The one-time provisioning command intentionally does not run migrations
+implicitly.
+
+## Running locally
+
+The admin portal requires real mode. Demo mode intentionally shows a "real API required" screen instead of fake data.
+
+```powershell
+# API (from backend/)
+$env:ConnectionStrings__Main = 'Host=127.0.0.1;Port=55432;Database=neurolearn_dev;Username=neurolearn_dev;Password=<local password>'
+$env:Jwt__SigningKey = '<at least 32 random bytes, base64>'
+dotnet run --project NeuroLearn.API
+
+# Frontend (from frontend/)
+$env:VITE_API_MODE = 'real'
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:5080'
+npm run dev -- --host 127.0.0.1
+```
+
+Open `http://127.0.0.1:5173/admin`. The panel keeps its own appearance preferences (light/dark, English/Azerbaijani/
+Turkish) separately from the student workspace, and remains usable from desktop to mobile widths.
+
+## Verification
+
+- Backend: `dotnet build NeuroLearn.sln -c Release`, `dotnet test NeuroLearn.sln -c Release` with
+  `NEUROLEARN_TEST_POSTGRES` pointing at a disposable `_test` database.
+- New integration coverage in `PostgresTests` asserts: students and anonymous callers are rejected; an `Administrator`
+  cannot promote accounts, edit settings or delete users; a `SuperAdmin` can change non-admin roles (with an audit row);
+  publishing an announcement reaches the existing notification endpoint; feedback triage is audited; and the
+  registration setting is enforced and then restored.
+- Frontend: `npm run typecheck`, `npm run lint`, `npm run build`, `npm test`.
+- Screenshots captured from a real API session are stored in `docs/admin/screenshots/`.
+
+## Screenshots
+
+Captured from a live API session against PostgreSQL (`docs/admin/screenshots/`):
+
+| File | Page |
+| --- | --- |
+| `overview.png` | Overview at desktop width |
+| `overview-dark.png` | Overview in dark theme |
+| `overview-mobile.png` | Overview at mobile width |
+| `mobile-navigation.png` | Mobile navigation drawer |
+| `users.png`, `user-detail.png` | User list and account management dialog |
+| `roles.png` | Roles and capability matrix |
+| `teachers.png` | Teacher roster with classroom counts |
+| `ai-management.png` | AI usage, failures and provider readiness |
+| `documents.png` | Document pipeline health |
+| `system-health.png` | Live infrastructure checks |
+| `audit-log.png` | Persistent admin audit trail |
+| `announcements.png` | Announcement lifecycle |
+| `feedback.png` | Feedback triage queue |
+| `settings.png` | Platform settings |
+
+## Deliberate limitations
+
+- No provider cost, invoice or price table: the platform does not track billing data.
+- No fabricated OCR, pgvector or infrastructure metrics. Health reports only checks the process can actually perform.
+- AI-generated content keeps its existing review-before-commit rules; the admin panel does not auto-publish AI drafts.
