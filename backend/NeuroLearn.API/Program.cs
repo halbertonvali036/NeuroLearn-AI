@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.OpenApi;
 using NeuroLearn.API;
 using NeuroLearn.Application;
@@ -60,7 +62,17 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("superAdmin", policy => policy.RequireRole("SuperAdmin"));
 builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Configuration.GetSection("Files"));
 builder.Services.Configure<OcrOptions>(builder.Configuration.GetSection("Documents:Ocr"));
-builder.Services.Configure<ResetEmailOptions>(builder.Configuration.GetSection("ResetEmail"));
+builder.Services.AddOptions<AuthOptions>().Bind(builder.Configuration.GetSection("Auth"))
+    .PostConfigure<IConfiguration>((options, configuration) =>
+    {
+        // Development and Testing keep instant login unless an explicit switch says otherwise (WebApplicationFactory
+        // tests add their configuration after the host is built, so the decision has to wait until options resolve).
+        if (string.IsNullOrWhiteSpace(configuration["Auth:RequireEmailVerification"]))
+            options.RequireEmailVerification = !builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing");
+    });
+builder.Services.Configure<AuthCodeOptions>(builder.Configuration.GetSection("Auth:Codes"));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.Configure<GoogleOptions>(builder.Configuration.GetSection("Google"));
 builder.Services.AddOptions<AiProviderOptions>().BindConfiguration("AI")
     .Validate(options => options.TimeoutSeconds is >= 5 and <= 120 && options.MaxRetries is >= 0 and <= 3,
         "AI timeout and retries must be bounded.")
@@ -75,7 +87,15 @@ builder.Services.AddScoped<IAiOrchestrator, AiOrchestrator>();
 builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvider>();
 builder.Services.AddScoped<ITutorService, TutorService>();
 builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
-builder.Services.AddSingleton<IPasswordResetDelivery, ResetDelivery>();
+builder.Services.AddHttpClient("email");
+builder.Services.AddSingleton<IEmailSender, EmailDelivery>();
+builder.Services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(_ =>
+    new ConfigurationManager<OpenIdConnectConfiguration>(
+        "https://accounts.google.com/.well-known/openid-configuration",
+        new OpenIdConnectConfigurationRetriever(),
+        new HttpDocumentRetriever { RequireHttps = true }));
+builder.Services.AddSingleton<IGoogleIdentityValidator, GoogleIdentityValidator>();
+builder.Services.AddScoped<AuthCodes>();
 builder.Services.AddScoped<Sessions>();
 builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<ILearningRecommendationService>(s => s.GetRequiredService<CurriculumService>());
@@ -139,6 +159,10 @@ builder.Services.AddRateLimiter(options =>
             _ => new() { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Verification, resend and Google exchanges are cheaper than a password hash but are the endpoints most
+    // attractive to code-guessing; keep a tighter per-IP budget on top of the per-row attempt counter.
+    options.AddPolicy("verification", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("uploads", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     // AI generation calls (quiz/flashcard generation, concept confirmation) are far more expensive than an

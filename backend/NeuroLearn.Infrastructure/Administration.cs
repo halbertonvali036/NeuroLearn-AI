@@ -136,7 +136,7 @@ public sealed class PlatformSettings(LearningDb db)
 }
 
 public sealed class AdminService(LearningDb db, UserManager<User> users, TimeProvider clock, IPrivateFiles files,
-    IEnumerable<IAiProvider> providers, IPasswordResetDelivery resetDelivery, IOptions<FileOptions> fileOptions,
+    IEnumerable<IAiProvider> providers, IEmailSender emailSender, IOptions<FileOptions> fileOptions,
     IHostEnvironment environment, IConfiguration configuration)
 {
     private DateTimeOffset Now => clock.GetUtcNow();
@@ -401,8 +401,8 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         checks.Add(new("Private storage", storageStatus, storageStatus == "ok"
             ? "Private upload directory is writable." : "Private upload directory is not writable."));
 
-        checks.Add(new("Password reset delivery", resetDelivery.IsConfigured ? "ok" : "warning",
-            resetDelivery.IsConfigured ? "Reset email delivery is configured." : "Reset email delivery is not configured; reset requests return 503."));
+        checks.Add(new("Transactional email", emailSender.IsConfigured ? "ok" : "warning",
+            emailSender.IsConfigured ? "Verification and password-reset email delivery is configured." : "Email delivery is not configured; verification and reset requests return 503."));
 
         if (databaseError is not null)
             checks.Add(new("Diagnostics", "warning", $"A diagnostic probe failed ({databaseError.GetType().Name}); details are intentionally not exposed."));
