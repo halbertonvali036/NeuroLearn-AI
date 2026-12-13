@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, ErrorState, Pill } from '../../components/ui'
 import { useApp } from '../../app/store'
 import { http } from '../../services/http'
+import { homePathFor } from '../../services/roles'
 import { useAuthMascot } from './authMascot'
 
 export default function RealAuthPage() {
@@ -40,11 +41,15 @@ export default function RealAuthPage() {
         await http.resetPassword(email, password, reset.get('token') ?? '')
         navigate('/auth/login', { replace: true })
       } else {
-        if (register) await http.register(email, password, String(data.get('name')))
-        else await http.login(email, password)
+        const account = register
+          ? await http.register(email, password, String(data.get('name')))
+          : await http.login(email, password)
         useApp.getState().signedOut()
-        await useApp.getState().refresh()
-        navigate('/app', { replace: true, state: { greeted: true } })
+        const destination = homePathFor(account)
+        // Administrators land straight in the panel; student and teacher
+        // workspaces load their own dashboard data first.
+        if (destination !== '/admin') await useApp.getState().refresh()
+        navigate(destination, { replace: true, state: { greeted: true } })
       }
     } catch (failure) { setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) }
     finally { setPending(false) }

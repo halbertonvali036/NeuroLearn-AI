@@ -2,7 +2,7 @@ import {
   Bot, BookOpenCheck, ClipboardList, LayoutDashboard, Megaphone, MessageSquare, Moon, ScrollText,
   ServerCog, Settings2, ShieldCheck, Sun, Users, UsersRound, Menu, X, LogOut,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Button, cn } from '../../components/ui'
 import { useAdminAuth } from './auth'
@@ -11,27 +11,28 @@ import { useAdminT } from './i18n'
 import { Badge, roleTone } from './components'
 
 const navigation = [
-  { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/users', label: 'Users', icon: Users, end: false },
-  { to: '/admin/roles', label: 'Roles & permissions', icon: ShieldCheck, end: false },
-  { to: '/admin/teachers', label: 'Teachers', icon: UsersRound, end: false },
-  { to: '/admin/ai', label: 'AI management', icon: Bot, end: false },
-  { to: '/admin/documents', label: 'Documents & learning', icon: BookOpenCheck, end: false },
-  { to: '/admin/health', label: 'System health', icon: ServerCog, end: false },
-  { to: '/admin/audit', label: 'Audit log', icon: ScrollText, end: false },
-  { to: '/admin/announcements', label: 'Announcements', icon: Megaphone, end: false },
-  { to: '/admin/feedback', label: 'Feedback', icon: MessageSquare, end: false },
-  { to: '/admin/settings', label: 'Settings', icon: Settings2, end: false },
+  { path: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  { path: '/users', label: 'Users', icon: Users, end: false },
+  { path: '/roles', label: 'Roles & permissions', icon: ShieldCheck, end: false },
+  { path: '/teachers', label: 'Teachers', icon: UsersRound, end: false },
+  { path: '/ai', label: 'AI management', icon: Bot, end: false },
+  { path: '/documents', label: 'Documents & learning', icon: BookOpenCheck, end: false },
+  { path: '/health', label: 'System health', icon: ServerCog, end: false },
+  { path: '/audit', label: 'Audit log', icon: ScrollText, end: false },
+  { path: '/announcements', label: 'Announcements', icon: Megaphone, end: false },
+  { path: '/feedback', label: 'Feedback', icon: MessageSquare, end: false },
+  { path: '/settings', label: 'Settings', icon: Settings2, end: false },
 ]
 
-export default function AdminLayout({ children }: { children: ReactNode }) {
+export default function AdminLayout({ children, base = '/admin' }: { children: ReactNode; base?: string }) {
   const t = useAdminT()
   const location = useLocation()
   const { account, context, signOut } = useAdminAuth()
   const { theme, language, setTheme, setLanguage } = useAdminPreferences()
   const [open, setOpen] = useState(false)
   useEffect(() => { setOpen(false) }, [location.pathname])
-  const current = navigation.find((item) => item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))
+  const entries = useMemo(() => navigation.map((item) => ({ ...item, to: `${base}${item.path}` })), [base])
+  const current = entries.find((item) => item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))
 
   return <div className="admin-shell">
     <a className="admin-skip" href="#admin-content">Skip to content</a>
@@ -43,7 +44,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         <Button size="icon" variant="ghost" className="admin-sidebar-close" aria-label={t('Close menu')} onClick={() => setOpen(false)}><X size={18} /></Button>
       </div>
       <nav className="admin-nav">
-        {navigation.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}
+        {entries.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}
           className={({ isActive }) => cn('admin-nav-link', isActive && 'admin-nav-active')}>
           <Icon size={17} aria-hidden="true" /><span>{t(label)}</span>
         </NavLink>)}

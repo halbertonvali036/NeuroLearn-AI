@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import './mascot.css'
 
-export type MascotState = 'idle' | 'reading' | 'attention' | 'privacy' | 'thinking' | 'loading' | 'greeting' | 'celebrating' | 'error' | 'sleeping' | 'focus'
+export type MascotState = 'idle' | 'reading' | 'attention' | 'privacy' | 'thinking' | 'loading' | 'greeting' | 'celebrating' | 'error' | 'sleeping' | 'focus' | 'declining'
 
 export default function Mascot({ state = 'idle', tracking = false, paused = false }: {
   state?: MascotState; tracking?: boolean; paused?: boolean
@@ -61,7 +61,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       sync()
     })
     observer.observe(svg)
-    const follows = tracking && (state === 'idle' || state === 'greeting')
+    const follows = tracking && (state === 'idle' || state === 'greeting' || state === 'declining')
     if (follows) {
       window.addEventListener('pointermove', onPointer, { passive: true })
       document.documentElement.addEventListener('pointerleave', reset)

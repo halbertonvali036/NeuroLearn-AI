@@ -1,13 +1,13 @@
 import { create } from 'zustand'
 import { HttpProblem, http } from '../../services/http'
+import { hasAdministrativeRole } from '../../services/roles'
 import { adminApi } from './api'
 import type { AdminContext } from './types'
 
 export type AdminAccount = { userId: string; displayName: string; roles: string[] }
 export type AdminSession = 'loading' | 'signedOut' | 'denied' | 'signedIn' | 'error'
 
-export const isAdminAccount = (account: Pick<AdminAccount, 'roles'>) =>
-  account.roles.includes('Administrator') || account.roles.includes('SuperAdmin')
+export const isAdminAccount = hasAdministrativeRole
 
 interface AdminAuthState {
   session: AdminSession
@@ -15,11 +15,15 @@ interface AdminAuthState {
   context?: AdminContext
   error?: string
   restore: () => Promise<void>
-  signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
   refreshContext: () => Promise<void>
 }
 
+/**
+ * The administration portal has no login form of its own. It restores the same
+ * server session as the student workspace and only exposes its interface when
+ * the API account carries an administrative role.
+ */
 export const useAdminAuth = create<AdminAuthState>((set, get) => ({
   session: 'loading',
   async restore() {
@@ -32,17 +36,14 @@ export const useAdminAuth = create<AdminAuthState>((set, get) => ({
         set({ session: 'signedOut', account: undefined, context: undefined, error: undefined })
         return
       }
-      set({ session: 'error', error: error instanceof Error ? error.message : 'The administration session could not be restored.' })
+      // A non-administrator is indistinguishable from an anonymous visitor:
+      // the route renders the ordinary 404 page instead of an access notice.
+      if (error instanceof HttpProblem && error.status === 403) {
+        set({ session: 'denied', account: undefined, context: undefined, error: undefined })
+        return
+      }
+      set({ session: 'error', error: error instanceof Error ? error.message : 'The page could not be restored.' })
     }
-  },
-  async signIn(email, password) {
-    set({ error: undefined })
-    const account = await http.login(email, password)
-    if (!isAdminAccount(account)) {
-      await http.logout().catch(() => undefined)
-      throw new Error('This account does not have administrative access.')
-    }
-    await accept(set, account)
   },
   async signOut() {
     await http.logout().catch(() => undefined)
@@ -55,10 +56,19 @@ export const useAdminAuth = create<AdminAuthState>((set, get) => ({
 }))
 
 async function accept(set: (partial: Partial<AdminAuthState>) => void, account: AdminAccount) {
-  if (!isAdminAccount(account)) {
-    set({ session: 'denied', account, context: undefined })
+  if (!hasAdministrativeRole(account)) {
+    set({ session: 'denied', account: undefined, context: undefined, error: undefined })
     return
   }
-  const context = await adminApi.context()
-  set({ session: 'signedIn', account, context, error: undefined })
+  try {
+    const context = await adminApi.context()
+    set({ session: 'signedIn', account, context, error: undefined })
+  } catch (error) {
+    // The role claim and the API policy disagree: trust the API and hide the portal.
+    if (error instanceof HttpProblem && (error.status === 401 || error.status === 403)) {
+      set({ session: 'denied', account: undefined, context: undefined, error: undefined })
+      return
+    }
+    throw error
+  }
 }

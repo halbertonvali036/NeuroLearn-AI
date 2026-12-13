@@ -501,6 +501,16 @@ public sealed class PostgresTests
         using var deniedUsers = await student.SendAsync(Message("GET", "/admin/users"));
         Assert.Equal(HttpStatusCode.Forbidden, deniedUsers.StatusCode);
 
+        // A Teacher is a staff role, not an administrative role: the admin policy still rejects it.
+        using var teacher = Client(factory);
+        var teacherRegistration = await Register(teacher);
+        await GrantRole(factory, teacherRegistration.Email, "Teacher");
+        Authenticate(teacher, await Login(teacher, teacherRegistration.Email));
+        using var deniedTeacher = await teacher.SendAsync(Message("GET", "/admin/overview"));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedTeacher.StatusCode);
+        using var deniedTeacherSettings = await teacher.SendAsync(Message("GET", "/admin/settings"));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedTeacherSettings.StatusCode);
+
         using var anonymous = Client(factory);
         using var unauthorized = await anonymous.SendAsync(Message("GET", "/admin/overview"));
         Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);

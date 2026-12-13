@@ -13,7 +13,7 @@ using NeuroLearn.Domain;
 using NeuroLearn.Infrastructure;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher" or "--provision-superadmin")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher" or "--provision-superadmin" or "--set-admin-password")).ToArray());
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var connection = builder.Configuration.GetConnectionString("Main");
@@ -214,6 +214,73 @@ if (args.Contains("--provision-superadmin"))
     });
     await db.SaveChangesAsync();
     return;
+}
+
+if (args.Contains("--set-admin-password"))
+{
+    // Operator-only credential rotation. The password is never accepted from a
+    // command-line argument, config file, source file or API request: it comes
+    // from a hidden local prompt or a one-shot environment secret, and is only
+    // ever stored through Identity's password hasher.
+    var email = builder.Configuration["Operations:SuperAdminEmail"];
+    if (string.IsNullOrWhiteSpace(email))
+        throw new InvalidOperationException("Set Operations__SuperAdminEmail to the email of an existing administrator account.");
+    var configured = builder.Configuration["Operations:SuperAdminPassword"];
+    Environment.SetEnvironmentVariable("Operations__SuperAdminPassword", null);
+    var password = string.IsNullOrEmpty(configured) ? PromptForPassword() : configured;
+    if (password.Length < 12)
+        throw new InvalidOperationException("The administrator password must contain at least 12 characters.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+    var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+    var target = await users.FindByEmailAsync(email.Trim()) ??
+        throw new InvalidOperationException("No registered account matches Operations__SuperAdminEmail.");
+    if (target.DisabledAt.HasValue)
+        throw new InvalidOperationException("The account is suspended; activate it before rotating its password.");
+    if (!await users.IsInRoleAsync(target, "Administrator") && !await users.IsInRoleAsync(target, "SuperAdmin"))
+        throw new InvalidOperationException("The account must already hold the Administrator or SuperAdmin role.");
+    var token = await users.GeneratePasswordResetTokenAsync(target);
+    var reset = await users.ResetPasswordAsync(target, token, password);
+    if (!reset.Succeeded)
+        throw new InvalidOperationException("The password was not accepted: " +
+            string.Join(", ", reset.Errors.Select(error => error.Code)));
+    db.AdminAudit.Add(new AdminAuditLog
+    {
+        ActorEmail = "operator", Action = "admin.passwordReset", TargetType = "user", TargetId = target.Id.ToString(),
+        Details = System.Text.Json.JsonSerializer.Serialize(new { email = target.Email })
+    });
+    await db.SaveChangesAsync();
+    Console.WriteLine("Administrator password updated. Existing sessions were revoked; use the unified sign-in page.");
+    return;
+}
+
+static string PromptForPassword()
+{
+    if (Console.IsInputRedirected)
+        throw new InvalidOperationException("Set Operations__SuperAdminPassword for non-interactive use; passwords are never accepted from command-line arguments.");
+    var password = ReadSecret("New administrator password: ");
+    var confirmation = ReadSecret("Confirm administrator password: ");
+    if (!string.Equals(password, confirmation, StringComparison.Ordinal))
+        throw new InvalidOperationException("The passwords do not match.");
+    return password;
+}
+
+static string ReadSecret(string prompt)
+{
+    Console.Write(prompt);
+    var value = new System.Text.StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Enter) { Console.WriteLine(); break; }
+        if (key.Key == ConsoleKey.Backspace)
+        {
+            if (value.Length > 0) value.Length--;
+            continue;
+        }
+        if (!char.IsControl(key.KeyChar)) value.Append(key.KeyChar);
+    }
+    return value.ToString();
 }
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
