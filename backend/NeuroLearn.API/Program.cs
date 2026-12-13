@@ -15,7 +15,7 @@ using NeuroLearn.Domain;
 using NeuroLearn.Infrastructure;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher" or "--provision-superadmin" or "--set-admin-password")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--migrate" or "--seed-development" or "--grant-teacher" or "--provision-superadmin" or "--set-admin-password")).ToArray());
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var connection = builder.Configuration.GetConnectionString("Main");
@@ -175,6 +175,18 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (args.Contains("--migrate"))
+{
+    // Operator-only schema apply, run via `railway ssh -s <service> -- dotnet NeuroLearn.API.dll --migrate` so it
+    // executes inside the already-deployed container, using the connection string Railway already injected -
+    // never a connection opened from outside the private network. EF's own Migrate() is idempotent (each
+    // migration is wrapped in a has-this-run-already check), so re-running it after it already succeeded is a
+    // harmless no-op rather than a hazard.
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
+    Console.WriteLine("Migrations applied.");
+    return;
+}
 if (args.Contains("--seed-development"))
 {
     var database = new Npgsql.NpgsqlConnectionStringBuilder(connection);
