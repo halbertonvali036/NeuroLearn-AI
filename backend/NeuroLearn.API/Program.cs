@@ -9,10 +9,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using NeuroLearn.API;
 using NeuroLearn.Application;
+using NeuroLearn.Domain;
 using NeuroLearn.Infrastructure;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-development" or "--grant-teacher" or "--provision-superadmin" or "--set-admin-password")).ToArray());
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var connection = builder.Configuration.GetConnectionString("Main");
@@ -53,7 +54,10 @@ var protection = builder.Services.AddDataProtection().SetApplicationName("NeuroL
 if (builder.Configuration["Auth:KeyRingPath"] is { Length: > 0 } path)
     protection.PersistKeysToFileSystem(new DirectoryInfo(path));
 builder.Services.AddAccessTokens(builder.Configuration);
-builder.Services.AddAuthorizationBuilder().AddPolicy("classroomTeacher", policy => policy.RequireRole("Teacher"));
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("classroomTeacher", policy => policy.RequireRole("Teacher"))
+    .AddPolicy("admin", policy => policy.RequireRole("Administrator", "SuperAdmin"))
+    .AddPolicy("superAdmin", policy => policy.RequireRole("SuperAdmin"));
 builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Configuration.GetSection("Files"));
 builder.Services.Configure<OcrOptions>(builder.Configuration.GetSection("Documents:Ocr"));
 builder.Services.Configure<ResetEmailOptions>(builder.Configuration.GetSection("ResetEmail"));
@@ -92,6 +96,8 @@ builder.Services.AddHostedService<DocumentEmbeddingWorker>();
 builder.Services.AddScoped<Productivity>();
 builder.Services.AddScoped<Notifications>();
 builder.Services.AddScoped<Classrooms>();
+builder.Services.AddScoped<PlatformSettings>();
+builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<DevelopmentSeed>();
 builder.Services.AddExceptionHandler<ApiErrors>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -177,6 +183,105 @@ if (args.Contains("--grant-teacher"))
     }
     return;
 }
+if (args.Contains("--provision-superadmin"))
+{
+    var email = builder.Configuration["Operations:SuperAdminEmail"];
+    if (string.IsNullOrWhiteSpace(email))
+        throw new InvalidOperationException("Set Operations__SuperAdminEmail to the email of an already-registered account.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+    var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+    var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+    if (!await roles.RoleExistsAsync("SuperAdmin"))
+        throw new InvalidOperationException("Apply the database migrations before provisioning: the SuperAdmin role is seeded by the schema.");
+    var existing = await (from assignment in db.UserRoles
+                          join role in db.Roles on assignment.RoleId equals role.Id
+                          where role.Name == "SuperAdmin"
+                          select assignment.UserId).AnyAsync();
+    if (existing)
+        throw new InvalidOperationException("A SuperAdmin already exists. Provisioning is one-time; manage additional administrators in the admin panel.");
+    var target = await users.FindByEmailAsync(email.Trim()) ??
+        throw new InvalidOperationException("No registered account matches Operations__SuperAdminEmail.");
+    if (target.DisabledAt.HasValue)
+        throw new InvalidOperationException("The account is suspended; activate it before provisioning.");
+    var granted = await users.AddToRoleAsync(target, "SuperAdmin");
+    if (!granted.Succeeded) throw new InvalidOperationException("The SuperAdmin role grant did not succeed.");
+    await users.UpdateSecurityStampAsync(target);
+    db.AdminAudit.Add(new AdminAuditLog
+    {
+        ActorEmail = "operator", Action = "superadmin.provisioned", TargetType = "user", TargetId = target.Id.ToString(),
+        Details = System.Text.Json.JsonSerializer.Serialize(new { email = target.Email })
+    });
+    await db.SaveChangesAsync();
+    return;
+}
+
+if (args.Contains("--set-admin-password"))
+{
+    // Operator-only credential rotation. The password is never accepted from a
+    // command-line argument, config file, source file or API request: it comes
+    // from a hidden local prompt or a one-shot environment secret, and is only
+    // ever stored through Identity's password hasher.
+    var email = builder.Configuration["Operations:SuperAdminEmail"];
+    if (string.IsNullOrWhiteSpace(email))
+        throw new InvalidOperationException("Set Operations__SuperAdminEmail to the email of an existing administrator account.");
+    var configured = builder.Configuration["Operations:SuperAdminPassword"];
+    Environment.SetEnvironmentVariable("Operations__SuperAdminPassword", null);
+    var password = string.IsNullOrEmpty(configured) ? PromptForPassword() : configured;
+    if (password.Length < 12)
+        throw new InvalidOperationException("The administrator password must contain at least 12 characters.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+    var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+    var target = await users.FindByEmailAsync(email.Trim()) ??
+        throw new InvalidOperationException("No registered account matches Operations__SuperAdminEmail.");
+    if (target.DisabledAt.HasValue)
+        throw new InvalidOperationException("The account is suspended; activate it before rotating its password.");
+    if (!await users.IsInRoleAsync(target, "Administrator") && !await users.IsInRoleAsync(target, "SuperAdmin"))
+        throw new InvalidOperationException("The account must already hold the Administrator or SuperAdmin role.");
+    var token = await users.GeneratePasswordResetTokenAsync(target);
+    var reset = await users.ResetPasswordAsync(target, token, password);
+    if (!reset.Succeeded)
+        throw new InvalidOperationException("The password was not accepted: " +
+            string.Join(", ", reset.Errors.Select(error => error.Code)));
+    db.AdminAudit.Add(new AdminAuditLog
+    {
+        ActorEmail = "operator", Action = "admin.passwordReset", TargetType = "user", TargetId = target.Id.ToString(),
+        Details = System.Text.Json.JsonSerializer.Serialize(new { email = target.Email })
+    });
+    await db.SaveChangesAsync();
+    Console.WriteLine("Administrator password updated. Existing sessions were revoked; use the unified sign-in page.");
+    return;
+}
+
+static string PromptForPassword()
+{
+    if (Console.IsInputRedirected)
+        throw new InvalidOperationException("Set Operations__SuperAdminPassword for non-interactive use; passwords are never accepted from command-line arguments.");
+    var password = ReadSecret("New administrator password: ");
+    var confirmation = ReadSecret("Confirm administrator password: ");
+    if (!string.Equals(password, confirmation, StringComparison.Ordinal))
+        throw new InvalidOperationException("The passwords do not match.");
+    return password;
+}
+
+static string ReadSecret(string prompt)
+{
+    Console.Write(prompt);
+    var value = new System.Text.StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Enter) { Console.WriteLine(); break; }
+        if (key.Key == ConsoleKey.Backspace)
+        {
+            if (value.Length > 0) value.Length--;
+            continue;
+        }
+        if (!char.IsControl(key.KeyChar)) value.Append(key.KeyChar);
+    }
+    return value.ToString();
+}
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -209,6 +314,7 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference("/swagger", options => options.WithTitle("NeuroLearn API"));
 }
 app.MapAuth();
+app.MapAdmin();
 var workspace = app.MapGroup("/api/v1").RequireAuthorization();
 workspace.MapCore();
 workspace.MapExtras();

@@ -46,6 +46,10 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Assignment> Assignments => Set<Assignment>();
     public DbSet<Submission> Submissions => Set<Submission>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
+    public DbSet<Feedback> Feedback => Set<Feedback>();
+    public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
+    public DbSet<AdminAuditLog> AdminAudit => Set<AdminAuditLog>();
 
     public async Task<IDbContextTransaction> LockOwner(Guid owner, CancellationToken ct)
     {
@@ -68,7 +72,8 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
         b.Entity<IdentityRole<Guid>>().HasData(
             new IdentityRole<Guid> { Id = Guid.Parse("63bb7508-ede6-48c7-92e1-ce5663969273"), Name = "Student", NormalizedName = "STUDENT", ConcurrencyStamp = "student-v1" },
             new IdentityRole<Guid> { Id = Guid.Parse("885f3fc2-3c29-436a-9236-32162a7ea5dc"), Name = "Teacher", NormalizedName = "TEACHER", ConcurrencyStamp = "teacher-v1" },
-            new IdentityRole<Guid> { Id = Guid.Parse("b5109b8f-6aa7-4ee9-86ee-d091c944d3ce"), Name = "Administrator", NormalizedName = "ADMINISTRATOR", ConcurrencyStamp = "administrator-v1" });
+            new IdentityRole<Guid> { Id = Guid.Parse("b5109b8f-6aa7-4ee9-86ee-d091c944d3ce"), Name = "Administrator", NormalizedName = "ADMINISTRATOR", ConcurrencyStamp = "administrator-v1" },
+            new IdentityRole<Guid> { Id = Guid.Parse("0c4d7f2a-8b1e-4b6a-9f3c-2a5d7e9c1b44"), Name = "SuperAdmin", NormalizedName = "SUPERADMIN", ConcurrencyStamp = "superadmin-v1" });
         b.Entity<User>().HasIndex(u => u.NormalizedEmail).IsUnique();
         b.Entity<UserProfile>().HasKey(x => x.UserId);
         b.Entity<UserProfile>().HasOne<User>().WithOne().HasForeignKey<UserProfile>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
@@ -161,6 +166,20 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
         b.Entity<Submission>().HasOne<User>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Submission>().HasOne<Attempt>().WithMany().HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Submission>().HasIndex(x => new { x.AssignmentId, x.StudentId }).IsUnique();
+
+        b.Entity<Announcement>().HasIndex(x => new { x.Status, x.PublishedAt });
+        b.Entity<Announcement>().HasIndex(x => x.CreatedAt);
+        b.Entity<Feedback>().HasIndex(x => new { x.Status, x.CreatedAt });
+        b.Entity<Feedback>().HasIndex(x => x.OwnerId);
+        b.Entity<PlatformSetting>().HasKey(x => x.Key);
+        b.Entity<AdminAuditLog>().HasKey(x => x.Id);
+        b.Entity<AdminAuditLog>().HasIndex(x => x.CreatedAt);
+        b.Entity<AdminAuditLog>().HasIndex(x => new { x.ActorId, x.CreatedAt });
+        b.Entity<AdminAuditLog>().HasIndex(x => new { x.Action, x.CreatedAt });
+        b.Entity<AdminAuditLog>().HasIndex(x => new { x.TargetType, x.TargetId });
+        // Login recency is derived from the per-owner audit stream; make that aggregate and the admin audit page
+        // sorted by time use an index instead of a full scan.
+        b.Entity<AuditEvent>().HasIndex(x => x.CreatedAt);
         return;
 
         void Own<T>() where T : OwnedRecord

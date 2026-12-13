@@ -11,13 +11,15 @@ namespace NeuroLearn.Infrastructure;
 public record IssuedSession(TokenDto Access, string Refresh, DateTimeOffset RefreshExpires);
 
 public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManager<User> signIn,
-    IAccessTokenIssuer issuer, IPasswordResetDelivery delivery, TimeProvider clock, IPrivateFiles files)
+    IAccessTokenIssuer issuer, IPasswordResetDelivery delivery, PlatformSettings platformSettings, TimeProvider clock, IPrivateFiles files)
 {
     private static RequestProblem InvalidCredentials() => new(401, "Invalid credentials or session");
     private DateTimeOffset Now => clock.GetUtcNow();
 
     public async Task<IssuedSession> Register(RegisterRequest input, CancellationToken ct)
     {
+        if (!await platformSettings.RegistrationEnabledAsync(ct))
+            throw new RequestProblem(403, "Registration is currently disabled");
         var name = input.Name.Trim();
         if (name.Length < 2) throw RequestProblem.Invalid("Display name must have at least two characters.");
         var email = input.Email.Trim();

@@ -12,6 +12,7 @@ import { usePublicAppearance } from './app/preferences'
 import { Button, ErrorState, Skeleton } from './components/ui'
 import LandingPage from './features/landing/LandingPage'
 import { backendMode } from './services/http'
+import { isAdministrativePath } from './services/roles'
 import '@fontsource-variable/inter'
 import './styles.css'
 import './phase5.css'
@@ -35,6 +36,8 @@ const AnalyticsPage = lazy(() => import('./features/analytics/AnalyticsPage'))
 const TeacherPage = lazy(() => import('./features/teacher/TeacherPage'))
 const AccessibilityPage = lazy(() => import('./features/preferences/PreferencesPages').then((module) => ({ default: module.AccessibilityPage })))
 const SettingsPage = lazy(() => import('./features/preferences/PreferencesPages').then((module) => ({ default: module.SettingsPage })))
+const AdminApp = lazy(() => import('./features/admin/AdminApp'))
+const NotFoundPage = lazy(() => import('./features/notfound/NotFoundPage'))
 
 function WorkspaceGate() {
   const { session, sessionError, restore } = useApp()
@@ -66,11 +69,15 @@ function App() {
   const location = useLocation()
   const workspacePreferences = useApp((state) => state.workspace.preferences)
   const publicAppearance = usePublicAppearance((state) => state.preferences)
+  const adminRoute = isAdministrativePath(location.pathname)
   const publicRoute = !location.pathname.startsWith('/app')
   const preferences = backendMode && publicRoute ? publicAppearance : workspacePreferences
   const notice = useApp((state) => state.notice)
   const dismiss = useApp((state) => state.dismiss)
   useLayoutEffect(() => {
+    // The administration portal applies its own persisted appearance; leaving this effect
+    // untouched would let the student preference overwrite it on every navigation.
+    if (adminRoute) return
     const root = document.documentElement
     root.classList.toggle('dark', preferences.theme === 'dark')
     root.classList.toggle('high-contrast', 'contrast' in preferences && preferences.contrast === true)
@@ -79,7 +86,7 @@ function App() {
     root.style.fontSize = `${'font' in preferences ? preferences.font : 100}%`
     root.lang = preferences.language
     void i18n.changeLanguage(preferences.language)
-  }, [preferences])
+  }, [preferences, adminRoute])
   useEffect(() => { window.scrollTo(0, 0) }, [location.pathname])
   useEffect(() => {
     if (!notice) return
@@ -92,6 +99,7 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/auth/:page" element={<AuthLayout>{backendMode
           ? <RealAuthPage key={location.key} /> : <AuthPage key={location.key} />}</AuthLayout>} />
+        <Route path="/app/admin/*" element={<AdminApp />} />
         <Route path="/app" element={<WorkspaceGate />}>
           <Route index element={<OverviewPage />} />
           <Route path="subjects" element={<SubjectsPage />} />
@@ -107,7 +115,8 @@ function App() {
           <Route path="teacher" element={backendMode ? <ApiUnavailable title="Teacher Portal" detail="Classrooms and assessment assignments are available through the API. The real-mode teacher interface is not connected yet." /> : <TeacherPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
-        <Route path="*" element={<main className="route-error"><h1>Page not found</h1><Button asChild variant="primary"><Link to="/app">Open the workspace</Link></Button></main>} />
+        <Route path="/admin/*" element={<AdminApp />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense></PageBoundary>
     {notice && <div className="toast" role={notice.kind === 'error' ? 'alert' : 'status'}><CheckCircle2 size={18} /><span>{notice.message}</span><Button variant="ghost" size="icon" aria-label="Dismiss notification" onClick={dismiss}><X size={16} /></Button></div>}

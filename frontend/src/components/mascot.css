@@ -31,6 +31,7 @@
 .mascot[data-active="true"][data-state="reading"] .mascot-pupil { animation: mascot-read 4.6s ease-in-out infinite; }
 .mascot[data-active="true"][data-state="attention"] .mascot-pupil { animation: mascot-attend 2.4s ease-in-out infinite; }
 .mascot[data-active="true"][data-state="greeting"] .mascot-head-float { animation: mascot-hello .65s cubic-bezier(.2,.75,.3,1) both, mascot-breathe 5.4s .65s ease-in-out infinite; }
+.mascot[data-active="true"][data-state="declining"] .mascot-head { animation: mascot-decline 2.6s cubic-bezier(.36,.05,.19,1) both; }
 .mascot[data-active="true"]:is([data-state="greeting"], [data-state="celebrating"]) .right-hand { animation: mascot-wave .85s ease-in-out both; }
 .mascot[data-active="true"][data-state="celebrating"] .mascot-sparks { animation: mascot-spark .85s ease-out both; }
 .mascot[data-active="true"] .mascot-status-lights > circle { animation: mascot-dots 1.6s ease-in-out infinite alternate; }
@@ -42,6 +43,18 @@
 @keyframes mascot-read { 50% { translate: 5px 1px; } }
 @keyframes mascot-attend { 50% { translate: -4px .7px; } }
 @keyframes mascot-hello { 0% { translate: 0 4px; } 55% { translate: 0 -6px; rotate: -1.2deg; } }
+@keyframes mascot-decline {
+  0% { rotate: 0deg; }
+  8% { rotate: -2.5deg; }
+  18% { rotate: -8deg; }
+  32% { rotate: 8deg; }
+  46% { rotate: -8deg; }
+  60% { rotate: 8deg; }
+  72% { rotate: -5deg; }
+  84% { rotate: 2.2deg; }
+  93% { rotate: -.8deg; }
+  100% { rotate: 0deg; }
+}
 @keyframes mascot-wave { 32% { translate: -3px -10px; rotate: -13deg; } 63% { translate: -2px -6px; rotate: -7deg; } }
 @keyframes mascot-spark { from { opacity: 0; translate: 0 9px; } 44% { opacity: 1; } to { opacity: .5; translate: 0 -5px; } }
 @keyframes mascot-dots { to { opacity: .28; } }

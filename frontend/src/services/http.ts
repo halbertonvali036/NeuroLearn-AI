@@ -103,7 +103,7 @@ async function authenticate(path: string, body: unknown) {
   return token.account
 }
 
-async function authorized<T>(path: string, method = 'GET', body?: unknown, binary = false): Promise<T> {
+export async function authorized<T>(path: string, method = 'GET', body?: unknown, binary = false): Promise<T> {
   if (!token || Date.parse(token.expiresAt) - Date.now() < 15_000) await refresh()
   const used = token
   try { return await request<T>(path, method, body, path.startsWith('/auth/'), binary) }

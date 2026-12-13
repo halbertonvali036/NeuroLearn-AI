@@ -9,6 +9,7 @@ An adaptive learning workspace: take a diagnostic, see the evidence behind conce
 | [`frontend/`](frontend/) | React, Vite, TypeScript, Galaxy sidebar, demo and HTTP modes, Playwright |
 | [`backend/`](backend/) | .NET 10 solution, REST API, domain rules, Identity, EF Core, PostgreSQL migrations and xUnit |
 | [`docs/SETUP.md`](docs/SETUP.md) | Local database, migrations, API configuration, tests and deployment preparation |
+| [`docs/ADMIN_PANEL.md`](docs/ADMIN_PANEL.md) | Administration portal at `/admin`: roles, provisioning, audit trail, settings and verification |
 | [`PHASE2.md`](PHASE2.md) | API coverage, adaptive formula, verification and deferred work |
 | [`PHASE3.md`](PHASE3.md) | Real AI Tutor, RAG, generation, knowledge-gap/plan explanations — architecture and verification |
 | [`docs/PHASE1.md`](docs/PHASE1.md) | Historical frontend implementation report |

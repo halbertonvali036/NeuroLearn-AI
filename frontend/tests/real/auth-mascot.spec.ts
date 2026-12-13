@@ -100,6 +100,10 @@ test('mobile and reduced-motion auth keep a usable form and a static privacy pos
   await expect(page.locator('html')).toHaveClass(/reduce-motion/)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('link', { name: 'Forgot password?' }).click()
+  // The reset view is the same route component, so wait for it to render before
+  // touching the form; otherwise fill() can land on the previous view's input,
+  // which the route swap then throws away.
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
   // Registered before fill(), not immediately before click(): the local backend answers this request in well
   // under a millisecond (no I/O - an immediate 503 when email delivery isn't configured), which can otherwise
   // race Playwright's own listener-registration round trip and miss the response entirely.
