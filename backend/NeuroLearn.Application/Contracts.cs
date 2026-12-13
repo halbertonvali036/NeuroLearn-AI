@@ -3,10 +3,13 @@ using NeuroLearn.Domain;
 
 namespace NeuroLearn.Application;
 
-public sealed class RequestProblem(int status, string title, string? detail = null) : Exception(detail ?? title)
+public sealed class RequestProblem(int status, string title, string? detail = null, string? code = null) : Exception(detail ?? title)
 {
     public int Status { get; } = status;
     public string Title { get; } = title;
+    /// <summary>Stable machine-readable reason, surfaced as the <c>code</c> problem-details extension so the
+    /// frontend can react (for example, switch to the email-verification step) without parsing human text.</summary>
+    public string? Code { get; } = code;
     public static RequestProblem Invalid(string detail) => new(400, "Invalid request", detail);
     public static RequestProblem Missing() => new(404, "Resource not found");
     public static RequestProblem Conflict(string detail) => new(409, "Operation conflicts with current state", detail);
@@ -15,11 +18,17 @@ public sealed class RequestProblem(int status, string title, string? detail = nu
 public record RegisterRequest(
     [Required, EmailAddress, StringLength(254)] string Email,
     [Required, StringLength(128, MinimumLength = 12)] string Password,
-    [Required, StringLength(40, MinimumLength = 2)] string Name);
+    [Required, StringLength(40, MinimumLength = 2)] string Name,
+    [RegularExpression("^(en|az|tr)$")] string Language = "en");
 public record LoginRequest([Required, EmailAddress, StringLength(254)] string Email, [Required, StringLength(128)] string Password);
 public record ForgotRequest([Required, EmailAddress, StringLength(254)] string Email);
 public record ResetRequest([Required, EmailAddress, StringLength(254)] string Email, [Required, StringLength(2048)] string Token,
     [Required, StringLength(128, MinimumLength = 12)] string Password);
+public record VerifyEmailRequest([Required, EmailAddress, StringLength(254)] string Email,
+    [Required, RegularExpression("^[0-9]{6}$", ErrorMessage = "Enter the six-digit code.")] string Code,
+    [Required, StringLength(128)] string Password);
+public record GoogleSignInRequest([Required, StringLength(4096)] string Credential);
+public record VerificationPendingDto(bool VerificationRequired, string Email);
 public record ChangePasswordRequest([Required, StringLength(128)] string CurrentPassword,
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles);
@@ -94,10 +103,26 @@ public record CompletionInput(bool Done);
 public record AvailabilitySlot(DayOfWeek Day, [Range(0, 1439)] int FromMinute, [Range(1, 1440)] int UntilMinute);
 public record StudyEntryDto(Guid Id, string Title, int Minutes, DateTimeOffset At, Guid? SubjectId, string Kind, string? Energy = null);
 
-public interface IPasswordResetDelivery
+public sealed record EmailMessage(string To, string Subject, string Html, string Text);
+
+/// <summary>
+/// Transport for transactional email (verification codes and password-reset links). Implementations are
+/// configured from the environment; when nothing is configured <see cref="IsConfigured"/> is false and
+/// callers return an explicit 503 instead of silently dropping the message.
+/// </summary>
+public interface IEmailSender
 {
     bool IsConfigured { get; }
-    Task SendAsync(string email, string token, CancellationToken cancellationToken);
+    Task SendAsync(EmailMessage message, CancellationToken cancellationToken);
+}
+
+public sealed record GoogleIdentity(string Subject, string Email, string? Name, bool EmailVerified, bool EmailAuthoritative);
+
+
+public interface IGoogleIdentityValidator
+{
+    bool IsConfigured { get; }
+    Task<GoogleIdentity> ValidateAsync(string credential, CancellationToken cancellationToken);
 }
 
 public interface IPrivateFiles
