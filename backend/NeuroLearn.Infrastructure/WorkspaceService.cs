@@ -7,8 +7,11 @@ namespace NeuroLearn.Infrastructure;
 public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum, AssessmentService assessments, PlannerService planner,
     Documents documents, Productivity productivity, TimeProvider clock)
 {
-    public async Task<ProfileDto> Profile(Guid owner, CancellationToken ct) => await db.Profiles.AsNoTracking().Where(p => p.UserId == owner)
-        .Select(p => new ProfileDto(p.Name, p.Goal)).SingleAsync(ct);
+    public async Task<ProfileDto> Profile(Guid owner, CancellationToken ct) =>
+        await (from p in db.Profiles.AsNoTracking()
+               join u in db.Users.AsNoTracking() on p.UserId equals u.Id
+               where p.UserId == owner
+               select new ProfileDto(p.Name, p.Goal, u.Email ?? "", u.CreatedAt)).SingleAsync(ct);
 
     public async Task<ProfileDto> SaveProfile(Guid owner, ProfileDto profile, CancellationToken ct)
     {
@@ -16,10 +19,11 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
         var entry = await db.Profiles.SingleAsync(p => p.UserId == owner, ct);
         entry.Name = CurriculumService.Required(profile.Name, 40);
         entry.Goal = profile.Goal?.Trim() ?? "";
-        await db.Users.Where(u => u.Id == owner).ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, clock.GetUtcNow()), ct);
+        var user = await db.Users.SingleAsync(u => u.Id == owner, ct);
+        user.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(entry.Name, entry.Goal);
+        return new(entry.Name, entry.Goal, user.Email ?? "", user.CreatedAt);
     }
 
     public async Task<PreferencesDto> Preferences(Guid owner, CancellationToken ct) =>
@@ -27,13 +31,17 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
 
     public async Task<PreferencesDto> SavePreferences(Guid owner, PreferencesDto input, CancellationToken ct)
     {
-        if (input.Language is not ("en" or "az" or "tr") || input.Theme is not ("light" or "dark") || input.Font is < 90 or > 130)
+        if (input.Language is not ("en" or "az" or "tr") || input.Theme is not ("light" or "dark" or "system") || input.Font is < 90 or > 130)
             throw RequestProblem.Invalid("Unsupported language, theme or font size.");
         PlannerService.FindTimeZone(input.TimeZone);
         await using var transaction = await db.LockOwner(owner, ct);
         var row = await db.Preferences.SingleAsync(p => p.UserId == owner, ct);
         row.Theme = input.Theme; row.Language = input.Language; row.TimeZone = input.TimeZone; row.Font = input.Font;
         row.Contrast = input.Contrast; row.Motion = input.Motion; row.Spacing = input.Spacing; row.Notifications = input.Notifications;
+        row.StudyReminders = input.StudyReminders; row.ExamReminders = input.ExamReminders;
+        row.PlanNotifications = input.PlanNotifications; row.Announcements = input.Announcements;
+        row.PreferredStudyMinutes = input.PreferredStudyMinutes;
+        row.SidebarCompact = input.SidebarCompact;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return PreferenceDto(row);
@@ -123,7 +131,8 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
         .Select(a => new StudyEntryDto(a.Id, a.Title, a.Minutes, a.CreatedAt, a.SubjectId, a.Kind, null)).ToArrayAsync(ct);
 
     private static PreferencesDto PreferenceDto(UserPreferences p) =>
-        new(p.Theme, p.Language, p.Font, p.Contrast, p.Motion, p.Spacing, p.Notifications, p.TimeZone);
+        new(p.Theme, p.Language, p.Font, p.Contrast, p.Motion, p.Spacing, p.Notifications, p.TimeZone,
+            p.StudyReminders, p.ExamReminders, p.PlanNotifications, p.Announcements, p.PreferredStudyMinutes, p.SidebarCompact);
 
     public static DateTimeOffset LocalStart(DateOnly day, TimeZoneInfo zone)
     {

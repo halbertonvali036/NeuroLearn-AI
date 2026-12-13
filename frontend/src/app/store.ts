@@ -2,12 +2,14 @@ import { create } from 'zustand'
 import { createFixture } from '../data/fixtures'
 import type { Workspace } from '../domain/models'
 import { workspaceRepository } from '../services/mock'
-import { backendMode, http, HttpProblem } from '../services/http'
+import { backendMode, currentAccount, http, HttpProblem } from '../services/http'
 import { queryClient } from './query'
 
 type Notice = { message: string; kind: 'success' | 'error'; id: number }
+export type SessionAccount = { userId: string; displayName: string; roles: string[] }
 interface AppStore {
   workspace: Workspace
+  account?: SessionAccount
   notice?: Notice
   update: (change: (current: Workspace) => Workspace) => void
   notify: (message: string, kind?: Notice['kind']) => void
@@ -21,7 +23,11 @@ interface AppStore {
 }
 
 const emptyWorkspace: Workspace = {
-  profile: null, preferences: { theme: 'light', language: 'en', font: 100, contrast: false, motion: false, spacing: false, notifications: true },
+  profile: null, preferences: {
+    theme: 'light', language: 'en', font: 100, contrast: false, motion: false, spacing: false, notifications: true,
+    studyReminders: true, examReminders: true, planNotifications: true, announcements: true,
+    preferredStudyMinutes: 25, sidebarCompact: false,
+  },
   subjects: [], concepts: [], assessments: [], tasks: [], study: [], documents: [], decks: [], conversations: [],
 }
 let sessionRevision = 0
@@ -35,7 +41,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const revision = sessionRevision
     const request = ++latestLoad
     const workspace = await http.workspace()
-    if (revision === sessionRevision && request === latestLoad) set({ workspace, session: 'signedIn', sessionError: undefined })
+    if (revision === sessionRevision && request === latestLoad) set({ workspace, account: currentAccount(), session: 'signedIn', sessionError: undefined })
   },
   async restore() {
     set({ session: 'loading' })
@@ -48,7 +54,7 @@ export const useApp = create<AppStore>((set, get) => ({
   signedOut() {
     sessionRevision += 1
     queryClient.clear()
-    set({ workspace: emptyWorkspace, session: 'signedOut', notice: undefined, sessionError: undefined })
+    set({ workspace: emptyWorkspace, account: undefined, session: 'signedOut', notice: undefined, sessionError: undefined })
   },
   update(change) {
     if (backendMode) {
@@ -74,6 +80,7 @@ export const useApp = create<AppStore>((set, get) => ({
 }))
 
 export const useWorkspace = () => useApp((state) => state.workspace)
+export const useAccount = () => useApp((state) => state.account)
 
 export function notifyApiError(error: unknown) {
   const store = useApp.getState()

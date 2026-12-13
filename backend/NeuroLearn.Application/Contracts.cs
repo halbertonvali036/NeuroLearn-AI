@@ -33,11 +33,15 @@ public record ChangePasswordRequest([Required, StringLength(128)] string Current
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles);
 public record TokenDto(string AccessToken, DateTimeOffset ExpiresAt, AccountDto Account);
-public record ProfileDto([Required, StringLength(40, MinimumLength = 2)] string Name, [StringLength(120)] string Goal);
+public record ProfileDto([Required, StringLength(40, MinimumLength = 2)] string Name, [StringLength(120)] string Goal,
+    string Email = "", DateTimeOffset CreatedAt = default);
 public record PreferencesDto(
-    [RegularExpression("light|dark")] string Theme = "light", [RegularExpression("en|az|tr")] string Language = "en",
+    [RegularExpression("light|dark|system")] string Theme = "light", [RegularExpression("en|az|tr")] string Language = "en",
     [Range(90, 130)] int Font = 100, bool Contrast = false, bool Motion = false, bool Spacing = false,
-    bool Notifications = true, [StringLength(100)] string TimeZone = "UTC");
+    bool Notifications = true, [StringLength(100)] string TimeZone = "UTC",
+    bool StudyReminders = true, bool ExamReminders = true, bool PlanNotifications = true, bool Announcements = true,
+    [Range(5, 180)] int PreferredStudyMinutes = 25, bool SidebarCompact = false);
+public record SessionsSummaryDto(int ActiveCount);
 
 public record SubjectInput([Required, StringLength(45)] string Name, [StringLength(180)] string Description = "",
     [RegularExpression("violet|blue|rose|amber")] string Color = "violet");

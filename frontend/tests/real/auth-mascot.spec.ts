@@ -96,8 +96,8 @@ test('mobile and reduced-motion auth keep a usable form and a static privacy pos
   await page.getByLabel('Password', { exact: true }).focus()
   await expect(mascot).toHaveAttribute('data-state', 'privacy')
   await expect(mascot.locator('[data-layer="eyelid"]').first()).toHaveCSS('opacity', '1')
-  await page.getByRole('button', { name: 'Reduced motion' }).click()
-  await expect(page.locator('html')).toHaveClass(/reduce-motion/)
+  // No manual reduced-motion toggle on this page anymore - prefers-reduced-motion (emulated above) is the only
+  // signal, and the mascot's data-active="false" already confirmed it's honored automatically.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('link', { name: 'Forgot password?' }).click()
   // The reset view is the same route component, so wait for it to render before

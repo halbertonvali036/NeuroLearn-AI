@@ -66,6 +66,26 @@ public sealed class PostgresTests
     }
 
     [PostgresFact]
+    public async Task RevokingOtherSessionsEndsEveryOtherSessionButKeepsTheCallersOwn()
+    {
+        await using var factory = await Factory();
+        using var client = Client(factory);
+        var (_, email, cookieA) = await Register(client); // session A: registration's own refresh cookie
+        var (_, cookieB) = await Call(client, "POST", "/auth/login", new { email, Password }); // session B
+        var (loginC, cookieC) = await Call(client, "POST", "/auth/login", new { email, Password }); // session C - this one stays signed in
+        Authenticate(client, loginC);
+        var (before, _) = await Call(client, "GET", "/auth/sessions");
+        Assert.Equal(3, before.GetProperty("activeCount").GetInt32());
+        await Call(client, "POST", "/auth/sessions/revoke-others");
+        await AssertStatus(client.SendAsync(Message("POST", "/auth/refresh", cookie: cookieA)), HttpStatusCode.Unauthorized);
+        await AssertStatus(client.SendAsync(Message("POST", "/auth/refresh", cookie: cookieB)), HttpStatusCode.Unauthorized);
+        var (_, rotatedC) = await Call(client, "POST", "/auth/refresh", cookie: cookieC);
+        Assert.NotNull(rotatedC);
+        var (after, _) = await Call(client, "GET", "/auth/sessions");
+        Assert.Equal(1, after.GetProperty("activeCount").GetInt32());
+    }
+
+    [PostgresFact]
     public async Task SubjectsArePrivateAndCyclesAreRejected()
     {
         await using var factory = await Factory();

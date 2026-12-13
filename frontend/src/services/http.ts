@@ -115,6 +115,11 @@ export async function authorized<T>(path: string, method = 'GET', body?: unknown
   }
 }
 
+/** Populated as a side effect of the first authorized() call each session (login/register set it directly;
+ * a page reload populates it via the internal silent-refresh in authorized()/refresh() above). Undefined only
+ * before that has happened yet, or once signed out. */
+export const currentAccount = (): Account | undefined => token?.account
+
 export const toConcept = (value: RealConcept): Concept => ({ ...value, mastery: value.mastery ?? 0 })
 export const toCard = (value: ServerCard): Flashcard => ({ ...value, due: value.nextReview.slice(0, 10) })
 
@@ -149,6 +154,18 @@ export const http = {
     await authorized<void>('/auth/account', 'DELETE', { password })
     sessionVersion += 1
     token = undefined
+  },
+  async changePassword(currentPassword: string, newPassword: string) {
+    // The backend revokes every session (including this one) on a successful password change, matching the
+    // same "re-authenticate everywhere" behavior as a password reset - treat it like a forced sign-out here too.
+    await authorized<void>('/auth/change-password', 'POST', { currentPassword, newPassword })
+    sessionVersion += 1
+    token = undefined
+  },
+  sessionCount: () => authorized<{ activeCount: number }>('/auth/sessions'),
+  revokeOtherSessions: () => authorized<{ activeCount: number }>('/auth/sessions/revoke-others', 'POST'),
+  submitFeedback(category: 'general' | 'bug' | 'content' | 'ai' | 'account', subject: string, message: string, rating?: number) {
+    return authorized<{ id: string }>('/feedback', 'POST', { category, subject, message, rating })
   },
   async workspace(): Promise<Workspace> {
     const data = await authorized<RealWorkspace>('/workspace')

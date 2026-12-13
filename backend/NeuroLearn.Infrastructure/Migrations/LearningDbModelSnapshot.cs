@@ -1754,7 +1754,13 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("Announcements")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Contrast")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ExamReminders")
                         .HasColumnType("boolean");
 
                     b.Property<int>("Font")
@@ -1770,7 +1776,19 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<bool>("Notifications")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("PlanNotifications")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("PreferredStudyMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SidebarCompact")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Spacing")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("StudyReminders")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Theme")

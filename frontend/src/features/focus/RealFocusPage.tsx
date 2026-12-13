@@ -10,7 +10,8 @@ import { http, type FocusStatus } from '../../services/http'
 export default function RealFocusPage() {
   const { t } = useTranslation()
   const paused = useApp((state) => state.workspace.preferences.motion)
-  const [minutes, setMinutes] = useState(25)
+  const defaultMinutes = useApp((state) => state.workspace.preferences.preferredStudyMinutes)
+  const [minutes, setMinutes] = useState(defaultMinutes)
   const [energy, setEnergy] = useState('')
   const [now, setNow] = useState(Date.now)
   const [rest, setRest] = useState(5)

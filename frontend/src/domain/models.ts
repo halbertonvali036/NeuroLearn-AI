@@ -16,8 +16,13 @@ export type Deck = { id: string; name: string; cards: Flashcard[] }
 export type TutorRequest = { message: string; mode: TutorMode; subject?: Subject; concept?: Concept; document?: DocumentRecord }
 export type TutorReply = { text: string; citation?: { label: string; detail: string }; followups: string[] }
 export type Conversation = { id: string; title: string; turns: { id: string; question: string; reply: TutorReply; feedback?: 'helpful' | 'unhelpful' }[] }
-export type Preferences = { theme: 'light' | 'dark'; language: Language; font: number; contrast: boolean; motion: boolean; spacing: boolean; notifications: boolean; timeZone?: string }
-export type DemoProfile = { name: string; goal: string }
+export type Preferences = {
+  theme: 'light' | 'dark' | 'system'; language: Language; font: number; contrast: boolean; motion: boolean; spacing: boolean
+  notifications: boolean; timeZone?: string
+  studyReminders: boolean; examReminders: boolean; planNotifications: boolean; announcements: boolean
+  preferredStudyMinutes: number; sidebarCompact: boolean
+}
+export type DemoProfile = { name: string; goal: string; email?: string; createdAt?: string }
 
 export type Workspace = {
   profile: DemoProfile | null

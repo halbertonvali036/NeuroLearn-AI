@@ -1,6 +1,6 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import { useQuery } from '@tanstack/react-query'
-import { Accessibility, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ClipboardList, FileText, Globe2, GraduationCap, Layers, LayoutDashboard, Menu, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Timer, X } from 'lucide-react'
+import { Accessibility, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, FileText, Globe2, GraduationCap, Languages, Layers, LayoutDashboard, LogOut, Menu, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Timer, User, X } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -10,7 +10,8 @@ import { Button, ErrorState, Modal, Pill, Skeleton, cn } from '../components/ui'
 import { displayDay } from '../domain/learning'
 import { learningMetrics } from '../domain/metrics'
 import { languages, usePreferences, usePublicAppearance } from './preferences'
-import { notifyApiError, useApp, useWorkspace } from './store'
+import { isTeacher } from '../services/roles'
+import { notifyApiError, useAccount, useApp, useWorkspace } from './store'
 import { backendMode, http } from '../services/http'
 
 const groups = [
@@ -57,10 +58,11 @@ function Navigation({ compact = false, close }: { compact?: boolean; close?: () 
 export default function Shell() {
   const { t } = useTranslation()
   const workspace = useWorkspace()
+  const account = useAccount()
   const { preferences, set } = usePreferences()
   const location = useLocation()
   const navigate = useNavigate()
-  const [compact, setCompact] = useState(false)
+  const compact = preferences.sidebarCompact
   const [drawer, setDrawer] = useState(false)
   const [search, setSearch] = useState(false)
   const [term, setTerm] = useState('')
@@ -73,6 +75,7 @@ export default function Shell() {
     refetchInterval: preferences.notifications ? 45_000 : false })
   const profile = workspace.profile?.name || (backendMode ? t('Student workspace') : 'Alex Morgan')
   const initials = profile.trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join('')
+  const role = backendMode ? t(account && isTeacher(account) ? 'Teacher' : 'Student') : t('Demo student')
   const page = pages.find((item) => item.path === location.pathname.replace(/\/$/, ''))
   const items = [
     ...pages.map(({ name, path, icon }) => ({ name: t(name), path, icon, category: t('Workspace') })),
@@ -111,12 +114,36 @@ export default function Shell() {
       <GalaxySky reducedMotion={preferences.motion} />
       <div className="sidebar-brand"><Brand to="/app" /></div>
       <Navigation compact={compact} />
-      <div className="sidebar-footer"><div className="demo-dot" /><div className="sidebar-footer-label"><strong>{t(backendMode ? 'Student workspace' : 'Demo workspace')}</strong><small>RYZE HACKS 2026 · INCEPTION</small></div></div>
+      <Dropdown.Root><Dropdown.Trigger asChild>
+        <button type="button" className="sidebar-footer sidebar-profile" aria-label={t('Sidebar profile menu')}>
+          <span className="avatar sidebar-avatar">{initials || <User size={16} />}</span>
+          <span className="sidebar-footer-label profile-name"><strong>{profile}</strong><small>{role}</small></span>
+          <ChevronsUpDown size={15} className="sidebar-footer-label profile-chevron" />
+        </button>
+      </Dropdown.Trigger>
+        <Dropdown.Portal><Dropdown.Content className="dropdown-content sidebar-profile-menu" side="top" align="start" sideOffset={10}>
+          <Dropdown.Label className="dropdown-label">{profile}<small>{role}</small></Dropdown.Label>
+          <Dropdown.Item asChild className="dropdown-item"><Link to="/app/settings#account"><User size={15} />{t('My Profile')}</Link></Dropdown.Item>
+          <Dropdown.Item asChild className="dropdown-item"><Link to="/app/settings"><Settings size={15} />{t('Settings')}</Link></Dropdown.Item>
+          <Dropdown.Sub>
+            <Dropdown.SubTrigger className="dropdown-item"><Languages size={15} />{t('Language')}</Dropdown.SubTrigger>
+            <Dropdown.Portal><Dropdown.SubContent className="dropdown-content" sideOffset={4}>
+              <Dropdown.RadioGroup value={preferences.language} onValueChange={(code) => { const selected = languages.find((language) => language.code === code); if (selected) set({ language: selected.code }) }}>
+                {languages.map((language) => <Dropdown.RadioItem key={language.code} className="dropdown-item" value={language.code}><Dropdown.ItemIndicator>✓</Dropdown.ItemIndicator>{language.name}</Dropdown.RadioItem>)}
+              </Dropdown.RadioGroup>
+            </Dropdown.SubContent></Dropdown.Portal>
+          </Dropdown.Sub>
+          <Dropdown.Item className="dropdown-item" onSelect={(event) => { event.preventDefault(); set({ theme: preferences.theme === 'light' ? 'dark' : 'light' }) }}>
+            {preferences.theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}{t(preferences.theme === 'light' ? 'Dark' : 'Light')}
+          </Dropdown.Item>
+          {backendMode && <Dropdown.Item className="dropdown-item dropdown-item-danger" onSelect={() => void signOut()}><LogOut size={15} />{t('Sign out')}</Dropdown.Item>}
+        </Dropdown.Content></Dropdown.Portal>
+      </Dropdown.Root>
     </aside>
     <div className="shell-main">
       <header className="topbar">
         <div className="topbar-left">
-          <Button size="icon" variant="ghost" className="desktop-toggle" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!compact} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</Button>
+          <Button size="icon" variant="ghost" className="desktop-toggle" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!compact} onClick={() => set({ sidebarCompact: !compact })}>{compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</Button>
           <Button size="icon" variant="ghost" className="mobile-toggle" aria-label={t('Open menu')} onClick={() => setDrawer(true)}><Menu size={21} /></Button>
           <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/app">{t('Workspace')}</Link><ChevronRight size={13} /><span aria-current="page">{page ? t(page.name) : 'Page'}</span></nav>
         </div>

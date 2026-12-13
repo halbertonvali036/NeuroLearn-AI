@@ -6,11 +6,12 @@ import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { ThemeToggle } from '../../app/Shell'
-import { usePublicAppearance } from '../../app/preferences'
+import { languages, usePublicAppearance } from '../../app/preferences'
 import { useWorkspace } from '../../app/store'
 import { Brand } from '../../components/Brand'
 import { MascotStage } from '../../components/MascotStage'
 import { Button, Pill, Progress } from '../../components/ui'
+import type { Language } from '../../domain/models'
 import { learningMetrics } from '../../domain/metrics'
 import { createFixture } from '../../data/fixtures'
 import { backendMode } from '../../services/http'
@@ -133,9 +134,9 @@ function Preview() {
 
 export default function LandingPage() {
   const { t } = useTranslation()
-  const publicAppearance = usePublicAppearance((state) => state.preferences)
+  const { preferences: publicPrefs, set: setPublicPrefs } = usePublicAppearance()
   const workspace = useWorkspace()
-  const paused = backendMode ? publicAppearance.motion : workspace.preferences.motion
+  const paused = backendMode ? publicPrefs.motion : workspace.preferences.motion
   const [heroPose, setHeroPose] = useState<'greeting' | 'idle'>('greeting')
   const [heroGlow, setHeroGlow] = useState(false)
   useEffect(() => {
@@ -145,7 +146,11 @@ export default function LandingPage() {
   const workflow = useReveal<HTMLOListElement>()
   return <div className="public-shell landing np-landing">
     <a className="skip-link" href="#landing-content">{t('Skip to content')}</a>
-    <header className="public-header np-nav"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#how-it-works">{t('How it works')}</a><a href="#features">{t('Features')}</a><a href="#showcase">{t('AI Tutor')}</a><a href="#accessibility">{t('Accessibility')}</a><a href="#faq">{t('FAQ')}</a></nav><div className="actions"><ThemeToggle publicPage /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to={backendMode ? '/auth/register' : '/app'}>{t(backendMode ? 'Create account' : 'Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
+    <header className="public-header np-nav"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#how-it-works">{t('How it works')}</a><a href="#features">{t('Features')}</a><a href="#showcase">{t('AI Tutor')}</a><a href="#accessibility">{t('Accessibility')}</a><a href="#faq">{t('FAQ')}</a></nav><div className="actions"><label className="auth-language np-nav-language"><Languages size={17} aria-hidden="true"/><span className="sr-only">{t('Language')}</span>
+          <select value={publicPrefs.language} onChange={(event) => setPublicPrefs({ language: event.target.value as Language })}>
+            {languages.map(({ code }) => <option key={code} value={code}>{code.toUpperCase()}</option>)}
+          </select>
+        </label><ThemeToggle publicPage /><Button variant="ghost" asChild className="landing-signin"><Link to="/auth/login">{t('Sign in')}</Link></Button><Button variant="primary" asChild><Link to={backendMode ? '/auth/register' : '/app'}>{t(backendMode ? 'Create account' : 'Enter demo')} <ArrowRight size={16} /></Link></Button></div></header>
     <main id="landing-content" tabIndex={-1}>
       <section className="np-hero">
         <div className="np-hero-glow" aria-hidden="true" />
