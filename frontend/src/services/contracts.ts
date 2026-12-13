@@ -1,6 +1,6 @@
 import type { Assessment, Concept, Deck, DemoProfile, Difficulty, DocumentRecord, Flashcard, Preferences, Question, Rating, StudyEntry, Subject, Task, TutorReply, TutorRequest, Workspace } from '../domain/models'
 
-export type ApiProblem = { title: string; status: number; detail?: string; traceId?: string; code?: string; errors?: Record<string, string[]> }
+export type ApiProblem = { title: string; status: number; detail?: string; traceId?: string; errors?: Record<string, string[]> }
 
 export interface WorkspaceRepository { read(): Workspace; write(workspace: Workspace): void }
 export interface DemoAuthGateway {
