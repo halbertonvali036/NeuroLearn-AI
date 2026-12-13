@@ -3,8 +3,12 @@ import './mascot.css'
 
 export type MascotState = 'idle' | 'reading' | 'attention' | 'privacy' | 'thinking' | 'loading' | 'greeting' | 'celebrating' | 'error' | 'sleeping' | 'focus'
 
-export default function Mascot({ state = 'idle', tracking = false, paused = false }: {
+export default function Mascot({ state = 'idle', tracking = false, paused = false, idleRoam = false }: {
   state?: MascotState; tracking?: boolean; paused?: boolean
+  /** Opt-in only (default false, every existing call site is unaffected): occasional small glances
+   * while idle and not actively being pointer-tracked, reusing the same aim/interpolation the real
+   * pointer-tracking already drives - never a separate fake animation path. */
+  idleRoam?: boolean
 }) {
   const id = useId()
   const root = useRef<SVGSVGElement>(null)
@@ -41,12 +45,22 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       if (!frame && moving()) frame = requestAnimationFrame(tick)
     }
     const reset = () => aim(0, 0)
+    let lastRealPointerAt = 0
     const onPointer = (event: PointerEvent) => {
       if (!moving() || !pointer.matches || event.pointerType === 'touch') return
+      lastRealPointerAt = performance.now()
       const box = svg.getBoundingClientRect()
       const clamp = (value: number) => Math.max(-1, Math.min(1, value))
       aim(clamp((event.clientX - box.left - box.width * .5) / (box.width * .75)) * 8,
         clamp((event.clientY - box.top - box.height * .35) / (box.height * .65)) * 5)
+    }
+    let roamTimer = 0
+    const roam = () => {
+      roamTimer = window.setTimeout(() => {
+        roam()
+        if (!moving() || performance.now() - lastRealPointerAt < 3000) return
+        aim((Math.random() - .5) * 4.5, (Math.random() - .5) * 2.4)
+      }, 4200 + Math.random() * 2600)
     }
     const sync = () => {
       svg.dataset.active = String(moving())
@@ -66,6 +80,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       window.addEventListener('pointermove', onPointer, { passive: true })
       document.documentElement.addEventListener('pointerleave', reset)
       window.addEventListener('blur', reset)
+      if (idleRoam) roam()
     }
     document.addEventListener('visibilitychange', sync)
     reduced.addEventListener('change', sync)
@@ -73,6 +88,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
     return () => {
       observer.disconnect()
       cancelAnimationFrame(frame)
+      window.clearTimeout(roamTimer)
       x = y = 0
       paint()
       window.removeEventListener('pointermove', onPointer)
@@ -81,7 +97,7 @@ export default function Mascot({ state = 'idle', tracking = false, paused = fals
       document.removeEventListener('visibilitychange', sync)
       reduced.removeEventListener('change', sync)
     }
-  }, [paused, state, tracking])
+  }, [idleRoam, paused, state, tracking])
 
   return <svg ref={root} viewBox="0 0 400 380" className="mascot" data-state={state} aria-hidden="true" focusable="false">
     <defs>

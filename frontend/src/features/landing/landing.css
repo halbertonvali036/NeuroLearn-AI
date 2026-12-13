@@ -1,0 +1,158 @@
+/* NeuroLearn premium landing page - scoped to .np-landing and its sections. */
+.np-landing { background: var(--bg); }
+.np-nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 72%, transparent); backdrop-filter: blur(14px); }
+
+/* --- Hero --- */
+.np-hero { position: relative; isolation: isolate; overflow: hidden; padding: clamp(28px, 5vw, 64px) 0 clamp(40px, 6vw, 84px); background: var(--bg); }
+.np-hero-glow {
+  position: absolute; inset: -10% -10% auto -10%; height: 70%; z-index: -1; pointer-events: none;
+  background: var(--ambient-glow, radial-gradient(circle, #7928e82e, transparent 70%));
+}
+.np-hero-type {
+  position: absolute; inset: 0; z-index: -1; display: flex; align-items: center; justify-content: center;
+  font-size: clamp(5rem, 17vw, 15rem); font-weight: 800; letter-spacing: -.04em; line-height: 1;
+  color: color-mix(in srgb, var(--primary) 16%, transparent); white-space: nowrap; user-select: none; pointer-events: none;
+}
+.np-hero-grid {
+  position: relative; max-width: 1280px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 32px);
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; gap: 8px 24px;
+}
+.np-hero-copy { grid-column: 1; grid-row: 1; z-index: 1; }
+.np-hero-copy > .pill { border: 1px solid color-mix(in srgb, var(--violet) 30%, transparent); letter-spacing: .08em; text-transform: uppercase; }
+.np-hero-copy h1 { margin-top: 14px; font-size: clamp(2.4rem, 6vw, 4.6rem); font-weight: 800; line-height: 1.03; letter-spacing: -.04em; color: var(--text); }
+.np-hero-copy h1 em { display: block; font-style: normal; background: var(--primary-fill); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.np-hero-copy > p { max-width: 46ch; margin: 14px 0 18px; color: var(--muted); font-size: clamp(.98rem, 1.6vw, 1.14rem); }
+.np-hero-copy > small { display: block; margin-top: 10px; color: var(--muted-faint, var(--muted)); font-size: .76rem; }
+.np-hero-stage { grid-column: 2; grid-row: 1 / span 2; z-index: 1; position: relative; }
+.np-hero-stage .mascot-stage { width: min(100%, 520px); margin: 0 auto; aspect-ratio: 1.15; }
+.np-hero-stage[data-glow="true"] .mascot-stage::before { filter: brightness(1.35) saturate(1.2); transition: filter .3s ease; }
+.np-hero-indicators { grid-column: 1; grid-row: 2; z-index: 1; list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.np-hero-indicators li { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; font-weight: 620; }
+
+/* --- Capability strip --- */
+.np-strip { overflow: hidden; border-block: 1px solid var(--border); background: var(--surface-soft); padding: 13px 0; }
+.np-strip-track { display: flex; gap: 40px; width: max-content; white-space: nowrap; animation: np-strip-scroll 26s linear infinite; }
+.np-strip-track span { color: var(--muted); font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.np-strip-track span::after { content: '·'; margin-left: 40px; color: var(--border-highlight); }
+@keyframes np-strip-scroll { to { translate: -50% 0; } }
+
+/* --- About --- */
+.np-about { max-width: 980px; }
+.np-lede { max-width: 68ch; font-size: 1.02rem; }
+.np-pillars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+.np-pillars > div { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--glass); }
+.np-pillars svg { color: var(--violet); }
+.np-pillars h3 { margin: 8px 0 4px; font-size: .96rem; }
+.np-pillars p { color: var(--muted); font-size: .83rem; }
+
+/* --- Feature grid (reused for core features + study trio) --- */
+.np-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.np-feature-card { transition: translate .22s ease, scale .22s ease, border-color .22s ease, box-shadow .22s ease; }
+.np-feature-card:hover { translate: 0 -5px; scale: 1.015; border-color: var(--border-highlight); box-shadow: 0 10px 34px color-mix(in srgb, var(--primary) 20%, transparent); }
+.np-feature-icon { background: var(--violet-bg); color: var(--violet); transition: scale .22s ease, rotate .22s ease; }
+.np-feature-card:hover .np-feature-icon { scale: 1.08; rotate: -4deg; }
+
+/* --- How it works --- */
+.np-workflow-section { position: relative; }
+.np-workflow { position: relative; display: grid; padding: 0; list-style: none; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
+.np-workflow::before {
+  content: ""; position: absolute; top: 24px; left: 4%; right: 4%; height: 2px; z-index: 0;
+  background: linear-gradient(90deg, transparent, var(--border-highlight), transparent);
+  background-size: 200% 100%;
+}
+@media not (prefers-reduced-motion: reduce) { .np-workflow::before { animation: np-line-sweep 5s linear infinite; } }
+@keyframes np-line-sweep { to { background-position: -200% 0; } }
+.np-workflow li { position: relative; z-index: 1; padding: 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.np-workflow li small { position: absolute; top: 13px; right: 10px; color: var(--muted); font-size: .69rem; }
+.np-workflow h3 { margin: 6px 0 3px; font-size: .88rem; }
+.np-workflow p { font-size: .75rem; color: var(--muted); }
+
+/* --- Reveal (scroll animation) --- */
+.reveal { opacity: 0; translate: 0 22px; transition: opacity .5s ease, translate .5s ease; }
+.reveal-shown { opacity: 1; translate: 0; }
+.np-feature-grid .reveal { transition-delay: calc(var(--reveal-index, 0) * 60ms); }
+
+/* --- Showcases (AI Tutor / Smart Documents) --- */
+.np-showcase { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.np-showcase-reverse { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.np-showcase-reverse .np-showcase-visual { grid-column: 1; }
+.np-showcase-reverse .np-showcase-copy { grid-column: 2; }
+.np-showcase-copy h2 { margin: 6px 0 8px; }
+.np-showcase-copy p { max-width: 46ch; }
+.np-showcase-visual { padding: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--glass); min-width: 0; }
+.np-chat-mock { display: grid; gap: 10px; }
+.np-chat-bubble { padding: 10px 13px; border-radius: 10px; font-size: .85rem; }
+.np-chat-user { justify-self: end; max-width: 80%; background: var(--violet-bg); color: var(--violet); border-radius: 10px 10px 2px 10px; }
+.np-chat-bot { max-width: 92%; background: var(--surface); border: 1px solid var(--border); display: grid; gap: 6px; }
+.np-chat-bot strong { font-size: .76rem; color: var(--muted); }
+.np-chat-bot .citation { width: fit-content; }
+.np-doc-mock { display: grid; gap: 8px; }
+.np-doc-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: .83rem; color: var(--text); }
+.np-doc-row svg { color: var(--violet); flex-shrink: 0; }
+.np-doc-row > span { flex: 1; min-width: 0; }
+
+/* --- Knowledge map preview --- */
+.np-map-canvas { position: relative; aspect-ratio: 16/9; max-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); background: radial-gradient(ellipse at 70% 15%, var(--violet-bg), transparent 60%), var(--bg); }
+.np-map-edges { position: absolute; inset: 0; width: 100%; height: 100%; }
+.np-map-edge { stroke: var(--border); stroke-width: .5; transition: stroke .2s ease, stroke-width .2s ease; }
+.np-map-edge-active { stroke: var(--border-highlight); stroke-width: .9; }
+.np-map-node {
+  position: absolute; translate: -50% -50%; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); font-size: .76rem; font-weight: 650; white-space: nowrap;
+  transition: border-color .18s ease, background-color .18s ease, color .18s ease, scale .18s ease;
+}
+.np-map-node-active { border-color: var(--border-highlight); background: var(--violet-bg); color: var(--violet); scale: 1.08; }
+
+/* --- Adaptive exams --- */
+.np-exams { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.np-difficulty-ladder { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.np-difficulty-ladder span { padding: 10px 16px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 650; }
+.np-rung-active { border-color: var(--border-highlight) !important; background: var(--primary-fill); color: #fff !important; }
+
+/* --- Accessibility --- */
+.np-lang-row { display: flex; gap: 8px; margin-top: 12px; }
+
+/* --- FAQ --- */
+.np-faq-list { display: grid; gap: 8px; max-width: 760px; }
+.np-faq-item { padding: 13px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.np-faq-item summary { cursor: pointer; font-weight: 660; color: var(--text); }
+.np-faq-item summary::marker { color: var(--violet); }
+.np-faq-item p { margin-top: 8px; color: var(--muted); font-size: .87rem; }
+
+/* --- Footer --- */
+.np-footer { flex-direction: column; align-items: stretch; gap: 20px; padding-block: 32px 18px; }
+.np-footer-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); gap: 20px; }
+.np-footer-grid a { display: block; color: var(--muted); font-size: .84rem; padding-block: 4px; }
+.np-footer-brand p { color: var(--muted); max-width: 36ch; margin-top: 8px; font-size: .83rem; }
+.np-footer-heading { color: var(--text); font-weight: 700; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+.np-footer-bottom { border-top: 1px solid var(--border); padding-top: 14px; color: var(--muted); font-size: .76rem; }
+
+/* --- Buttons: gradient + glow polish, scoped so authenticated-app buttons keep their own look --- */
+.np-landing .button-primary { background: var(--primary-fill); color: #fff; border: none; transition: filter .2s ease, box-shadow .2s ease, translate .2s ease; }
+.np-landing .button-primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 6px 24px color-mix(in srgb, var(--primary) 40%, transparent); }
+.np-landing .button-primary svg { transition: translate .2s ease; }
+.np-landing .button-primary:hover:not(:disabled) svg { translate: 3px 0; }
+
+@media (max-width: 950px) {
+  .np-hero-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
+  .np-hero-stage { grid-column: 1; grid-row: 2; }
+  .np-hero-indicators { grid-column: 1; grid-row: 3; }
+  .np-showcase, .np-showcase-reverse, .np-exams { grid-template-columns: minmax(0, 1fr); }
+  .np-showcase-reverse .np-showcase-visual, .np-showcase-reverse .np-showcase-copy { grid-column: 1; }
+  .np-pillars, .np-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .np-footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .np-hero-type { font-size: clamp(3.5rem, 20vw, 7rem); }
+  .np-pillars, .np-feature-grid, .np-footer-grid { grid-template-columns: minmax(0, 1fr); }
+  .np-workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .np-workflow::before { display: none; }
+}
+@media (max-width: 510px) {
+  .np-hero { padding-top: 20px; }
+  .np-hero-copy h1 { font-size: clamp(2rem, 9vw, 2.8rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-strip-track { animation: none; }
+}
+.reduce-motion .np-strip-track { animation: none; }
