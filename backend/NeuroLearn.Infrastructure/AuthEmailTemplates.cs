@@ -1,0 +1,125 @@
+using System.Net;
+using NeuroLearn.Application;
+
+namespace NeuroLearn.Infrastructure;
+
+/// <summary>
+/// Localized (English, Azerbaijani, Turkish) transactional email templates that mirror the product's premium
+/// purple identity. Everything is inline-styled and image-free so it renders consistently in Gmail, Outlook and
+/// mobile clients without loading remote resources (which many clients block).
+/// </summary>
+public static class AuthEmailTemplates
+{
+    private sealed record Copy(
+        string VerifySubject, string VerifyHeading, string VerifyIntro, string VerifyExpiry, string VerifyIgnore,
+        string ResetSubject, string ResetHeading, string ResetIntro, string ResetButton, string ResetExpiry,
+        string ResetRevoked, string ResetIgnore, string Footer);
+
+    private static readonly Dictionary<string, Copy> Copies = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["en"] = new(
+            "Your NeuroLearn verification code",
+            "Verify your email",
+            "Use this six-digit code to finish creating your NeuroLearn AI account.",
+            "This code expires in 10 minutes.",
+            "If you didn't request this, you can safely ignore this email.",
+            "Reset your NeuroLearn password",
+            "Reset your password",
+            "We received a request to reset the password for your NeuroLearn AI account.",
+            "Choose a new password",
+            "This link expires in 30 minutes and can only be used once.",
+            "After the reset, every existing session is signed out.",
+            "If you didn't request a reset, you can safely ignore this email.",
+            "You received this email because this address was used for a NeuroLearn AI account."),
+        ["az"] = new(
+            "NeuroLearn təsdiq kodunuz",
+            "E-poçt ünvanınızı təsdiqləyin",
+            "NeuroLearn AI hesabınızı tamamlamaq üçün bu altırəqəmli kodu daxil edin.",
+            "Bu kodun etibarlılıq müddəti 10 dəqiqədir.",
+            "Bu tələbi siz göndərməmisinizsə, bu e-poçtu nəzərə almaya bilərsiniz.",
+            "NeuroLearn şifrənizi sıfırlayın",
+            "Şifrənizi sıfırlayın",
+            "NeuroLearn AI hesabınızın şifrəsini sıfırlamaq üçün sorğu aldıq.",
+            "Yeni şifrə seçin",
+            "Bu keçid 30 dəqiqə etibarlıdır və yalnız bir dəfə istifadə oluna bilər.",
+            "Sıfırlamadan sonra bütün mövcud sessiyalar bağlanır.",
+            "Sıfırlama tələb etməmisinizsə, bu e-poçtu nəzərə almaya bilərsiniz.",
+            "Bu e-poçt həmin ünvandan NeuroLearn AI hesabı üçün istifadə edildiyi üçün göndərilib."),
+        ["tr"] = new(
+            "NeuroLearn doğrulama kodunuz",
+            "E-posta adresinizi doğrulayın",
+            "NeuroLearn AI hesabınızı tamamlamak için bu altı haneli kodu girin.",
+            "Bu kodun geçerlilik süresi 10 dakikadır.",
+            "Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz.",
+            "NeuroLearn şifrenizi sıfırlayın",
+            "Şifrenizi sıfırlayın",
+            "NeuroLearn AI hesabınızın şifresini sıfırlama isteği aldık.",
+            "Yeni şifre belirle",
+            "Bu bağlantı 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir.",
+            "Sıfırlamadan sonra tüm mevcut oturumlar kapatılır.",
+            "Sıfırlama isteğinde bulunmadıysanız bu e-postayı yok sayabilirsiniz.",
+            "Bu e-posta, bu adresle bir NeuroLearn AI hesabı oluşturulduğu için gönderildi.")
+    };
+
+    private static Copy CopyFor(string? language) =>
+        Copies.TryGetValue(language ?? "", out var copy) ? copy : Copies["en"];
+
+    public static EmailMessage Verification(string email, string code, string? language)
+    {
+        var copy = CopyFor(language);
+        var safeCode = WebUtility.HtmlEncode(code);
+        var body = $"""
+            <p style="margin:0 0 18px;color:#332a4d;font-size:16px;line-height:24px">{Html(copy.VerifyIntro)}</p>
+            <div style="margin:0 0 18px;padding:22px 16px;background:#f4f0fd;border:1px solid #e2d7fb;border-radius:14px;text-align:center">
+              <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:34px;letter-spacing:10px;font-weight:700;color:#3b1d6e">{safeCode}</div>
+            </div>
+            <p style="margin:0 0 8px;color:#5c5375;font-size:14px;line-height:22px">{Html(copy.VerifyExpiry)}</p>
+            <p style="margin:0;color:#8a82a0;font-size:13px;line-height:21px">{Html(copy.VerifyIgnore)}</p>
+            """;
+        return new(email, copy.VerifySubject, Wrap("en", copy.VerifyHeading, copy.VerifySubject, body, copy.Footer),
+            Plain(copy.VerifyHeading, copy.VerifyIntro, $"    {code}", copy.VerifyExpiry, copy.VerifyIgnore, copy.Footer));
+    }
+
+    public static EmailMessage PasswordReset(string email, string link, string? language)
+    {
+        var copy = CopyFor(language);
+        var href = WebUtility.HtmlEncode(link);
+        var body = $"""
+            <p style="margin:0 0 22px;color:#332a4d;font-size:16px;line-height:24px">{Html(copy.ResetIntro)}</p>
+            <p style="margin:0 0 26px"><a href="{href}" style="display:inline-block;padding:14px 26px;background:#6d3bd4;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:12px">{Html(copy.ResetButton)}</a></p>
+            <p style="margin:0 0 12px;color:#5c5375;font-size:14px;line-height:22px">{Html(copy.ResetExpiry)}</p>
+            <p style="margin:0 0 12px;color:#5c5375;font-size:14px;line-height:22px">{Html(copy.ResetRevoked)}</p>
+            <p style="margin:0 0 18px;color:#8a82a0;font-size:12px;line-height:20px;word-break:break-all">{href}</p>
+            <p style="margin:0;color:#8a82a0;font-size:13px;line-height:21px">{Html(copy.ResetIgnore)}</p>
+            """;
+        return new(email, copy.ResetSubject, Wrap("en", copy.ResetHeading, copy.ResetSubject, body, copy.Footer),
+            Plain(copy.ResetHeading, copy.ResetIntro, "", copy.ResetButton + ": " + link, copy.ResetExpiry, copy.ResetRevoked,
+                copy.ResetIgnore, copy.Footer));
+    }
+
+    private static string Wrap(string language, string heading, string title, string body, string footer) => $"""
+        <!doctype html>
+        <html lang="{Html(language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>{Html(title)}</title></head>
+        <body style="margin:0;padding:0;background:#f4f1fb">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1fb">
+        <tr><td align="center" style="padding:36px 16px">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e6ddf7;border-radius:18px;overflow:hidden">
+        <tr><td style="background:linear-gradient(135deg,#2f1557 0%,#5b2fae 55%,#7b4ae0 100%);padding:26px 30px">
+          <div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.3px">NeuroLearn AI</div>
+          <div style="color:#d9c9ff;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;margin-top:6px">Team Inception &middot; Ryze Hacks 2026</div>
+        </td></tr>
+        <tr><td style="padding:30px 30px 8px">
+          <h1 style="margin:0 0 16px;color:#2b1b4d;font-size:22px;line-height:30px;font-weight:700">{Html(heading)}</h1>
+          {body}
+        </td></tr>
+        <tr><td style="padding:18px 30px 26px;border-top:1px solid #efe9fb;color:#8a82a0;font-size:12px;line-height:19px">
+          {Html(footer)}<br><span style="color:#6d3bd4;font-weight:600">neurolearn.ai</span>
+        </td></tr>
+        </table></td></tr></table></body></html>
+        """;
+
+    private static string Plain(params string[] lines) => string.Join("\n\n", lines.Where(line => !string.IsNullOrWhiteSpace(line)));
+
+    private static string Html(string value) => WebUtility.HtmlEncode(value);
+}

@@ -48,13 +48,14 @@ export type TutorTurnInput = { message: string; conversationId: string; conceptI
 // citations/followUps are present only on the one trailing frame emitted after the visible text stream ends
 // (deltaText empty on that frame) - resolved by a parallel non-streaming call on the backend, see TutorService.
 export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number; citations?: TutorCitationDto[]; followUps?: string[] }
+export type VerificationPending = { verificationRequired: true; email: string }
 
 let token: Token | undefined
 let refreshing: Promise<Token> | undefined
 let sessionVersion = 0
 
 export class HttpProblem extends Error {
-  constructor(readonly status: number, message: string, readonly traceId?: string) { super(message) }
+  constructor(readonly status: number, message: string, readonly traceId?: string, readonly code?: string) { super(message) }
 }
 
 async function request<T>(path: string, method: string, body?: unknown, session = false, binary = false): Promise<T> {
@@ -73,7 +74,7 @@ async function request<T>(path: string, method: string, body?: unknown, session 
   if (!response.ok) {
     const error: ApiProblem | null = await response.json().catch(() => null)
     const validation = error?.errors && Object.values(error.errors).flat().join(' ')
-    throw new HttpProblem(response.status, validation || error?.detail || error?.title || `Request failed (${response.status}).`, error?.traceId)
+    throw new HttpProblem(response.status, validation || error?.detail || error?.title || `Request failed (${response.status}).`, error?.traceId, error?.code)
   }
   return (response.status === 204 ? undefined : binary ? response.blob() : response.json()) as T
 }
@@ -119,7 +120,18 @@ export const toCard = (value: ServerCard): Flashcard => ({ ...value, due: value.
 
 export const http = {
   login: (email: string, password: string) => authenticate('/auth/login', { email, password }),
-  register: (email: string, password: string, name: string) => authenticate('/auth/register', { email, password, name }),
+  google: (credential: string) => authenticate('/auth/google', { credential }),
+  verifyEmail: (email: string, code: string, password: string) => authenticate('/auth/verify-email', { email, code, password }),
+  resendVerification: (email: string) => request<{ message: string }>('/auth/resend-verification', 'POST', { email }, true),
+  async register(email: string, password: string, name: string, language = 'en'): Promise<Account | VerificationPending> {
+    if (refreshing) await refreshing.catch(() => undefined)
+    sessionVersion += 1
+    token = undefined
+    const result = await request<Token | VerificationPending>('/auth/register', 'POST', { email, password, name, language }, true)
+    if ('verificationRequired' in result) return result
+    token = result
+    return result.account
+  },
   async restore() { return (await refresh()).account },
   async logout() {
     await authorized<void>('/auth/logout', 'POST')
@@ -127,8 +139,11 @@ export const http = {
     token = undefined
   },
   forgot(email: string) { return request<{ message: string }>('/auth/forgot-password', 'POST', { email }, true) },
-  resetPassword(email: string, password: string, resetToken: string) {
-    return request<void>('/auth/reset-password', 'POST', { email, password, token: resetToken }, true)
+  async resetPassword(email: string, password: string, resetToken: string) {
+    if (refreshing) await refreshing.catch(() => undefined)
+    await request<void>('/auth/reset-password', 'POST', { email, password, token: resetToken }, true)
+    sessionVersion += 1
+    token = undefined
   },
   async deleteAccount(password: string) {
     await authorized<void>('/auth/account', 'DELETE', { password })

@@ -41,10 +41,14 @@ Use a modern PowerShell version for the random-byte example, or generate the Bas
 | `Auth__CrossSiteCookies` | Defaults to `false` (`SameSite=Strict`). Enable only for a separate site over HTTPS; browsers may still block cross-site cookies. |
 | `Auth__KeyRingPath`, `Files__Root` | Persist Identity Data Protection keys and private files outside the static site. Protect storage at rest and restrict permissions. |
 | `Hosting__TlsTerminatedAtProxy` | Set to `true` only when a trusted ingress enforces HTTPS. Keeps Kestrel from issuing HTTP-to-HTTPS redirects behind a TLS proxy. |
-| `ResetEmail__Host`, `ResetEmail__Port`, `ResetEmail__From`, `ResetEmail__Username`, `ResetEmail__Password`, `ResetEmail__ResetPage` | Optional TLS SMTP and the HTTPS frontend `/auth/reset` URL without query parameters. Without transport configuration, the API returns an explicit 503 for recovery requests. |
+| `Auth__RequireEmailVerification`, `Auth__Codes__*` | Email verification gate for new password accounts (default `true` outside Development/Testing) and code lifetime/cooldown/attempt/send caps. See `docs/AUTHENTICATION.md`. |
+| `Email__Provider`, `Email__Host`, `Email__Port`, `Email__Username`, `Email__Password`, `Email__ResendApiKey`, `Email__FromAddress`, `Email__FromName`, `Email__AppBaseUrl` | Shared transactional email transport for verification codes and password-reset links: authenticated SMTP (`Provider=smtp`, Brevo/Gmail compatible) or Resend's HTTPS API (`Provider=resend`). `AppBaseUrl` is the HTTPS frontend origin used to build the reset link. Without transport configuration, the API returns an explicit 503 for registration (when verification is required), resend and recovery requests. |
+| `Google__ClientId` | Public Google Identity Services client ID. The API validates the browser's ID token against Google's signing keys; no client secret is stored. The frontend needs the same value as `VITE_GOOGLE_CLIENT_ID`. |
 | `AI__Provider`, `AI__Model`, `AI__ApiKey`, `AI__TimeoutSeconds`, `AI__MaxRetries` | Reserved provider configuration with validated timeout/retry bounds. Setting these does not activate inference; Phase 3 must install and configure an actual provider adapter. |
 
 The API exposes `/health/live`, `/health/ready`, and, in development, `/openapi/v1.json` and `/swagger`. Refresh-cookie operations (including registration and login) require `X-NeuroLearn-Session: 1` and reject disallowed browser origins. REST resources use the bearer access token. The frontend holds tokens in memory; a restricted HttpOnly cookie handles refresh and rotation.
+
+Google Sign-In, email verification and the completed password-reset flow are documented end-to-end — Google console origins, Brevo/Gmail/Resend setup, security properties and rollout order — in `docs/AUTHENTICATION.md`. Development and Testing default `Auth__RequireEmailVerification` to `false`, so local sign-in stays instant.
 
 For an operator-only teacher grant, set `Operations__TeacherEmail` to an existing account and run `dotnet run --project NeuroLearn.API -- --grant-teacher`. Public registration always creates a Student. No public Administrator assignment exists.
 
@@ -59,6 +63,8 @@ Use `frontend/.env.local` (ignored) or set variables in the terminal:
 ```dotenv
 VITE_API_MODE=real
 VITE_API_BASE_URL=http://127.0.0.1:5080
+# Optional: renders the "Continue with Google" button; omit to hide it.
+VITE_GOOGLE_CLIENT_ID=<same public client ID as Google__ClientId>
 ```
 
 From `frontend/`, run `npm ci` and `npm run dev -- --host 127.0.0.1`. Open `http://127.0.0.1:5173`, not `localhost`, when the API cookie is on `127.0.0.1`. Set `VITE_API_MODE=demo` to use the original offline demo. `VITE_` variables are public; never put secrets in them. A missing or failing backend in real mode surfaces an error.

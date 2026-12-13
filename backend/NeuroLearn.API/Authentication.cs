@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -40,6 +42,9 @@ public static class Authentication
         if (key.Length < 32) throw new InvalidOperationException("Jwt__SigningKey must contain at least 32 bytes.");
         var jwt = new JwtConfiguration(config["Jwt:Issuer"] ?? "NeuroLearn", config["Jwt:Audience"] ?? "NeuroLearn.Workspace", new(key));
         services.AddSingleton(jwt);
+        // Domain-separated key for hashing email/reset codes; knowing the JWT key is already fatal, but keeping
+        // the purposes separate means code material is never a prefix or reuse of the token signing secret.
+        services.AddSingleton(new AuthCodeKey(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes("NeuroLearn.AuthCodes.v1"))));
         services.AddSingleton<IAccessTokenIssuer, AccessTokens>();
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {

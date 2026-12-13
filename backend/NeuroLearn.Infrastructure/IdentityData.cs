@@ -38,3 +38,36 @@ public sealed class RefreshToken : OwnedRecord
     public DateTimeOffset? RevokedAt { get; set; }
     public DateTimeOffset? RotatedAt { get; set; }
 }
+
+/// <summary>Authentication policy switches bound from the <c>Auth</c> configuration section.</summary>
+public sealed class AuthOptions
+{
+    /// <summary>New password accounts must confirm their email before they can sign in. Defaults to true in
+    /// Production and false in Development/Testing so local and browser test runs do not need a mail server;
+    /// existing accounts are grandfathered by the accompanying migration.</summary>
+    public bool RequireEmailVerification { get; set; } = true;
+}
+
+public enum EmailCodePurpose
+{
+    VerifyEmail = 0,
+    ResetPassword = 1
+}
+
+/// <summary>
+/// One active, hashed authentication code per owner and purpose. The plaintext six-digit code is never stored:
+/// only a keyed hash plus the per-code salt, so a database read cannot reveal a usable code. Resend pacing and
+/// brute-force attempt counters live on the same row so both are enforced atomically under the owner lock.
+/// </summary>
+public sealed class EmailCode : OwnedRecord
+{
+    public EmailCodePurpose Purpose { get; set; }
+    public string Hash { get; set; } = "";
+    public string Salt { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+    public int Attempts { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+    public DateTimeOffset? LastSentAt { get; set; }
+    public int SendCount { get; set; }
+    public DateTimeOffset? SendWindowStartedAt { get; set; }
+}
