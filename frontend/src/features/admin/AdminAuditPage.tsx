@@ -36,7 +36,7 @@ export default function AdminAuditPage() {
             <thead><tr><th>{t('Action')}</th><th>{t('Actor')}</th><th>{t('Target')}</th><th>{t('IP address')}</th><th>{t('Details')}</th><th>{t('Created')}</th></tr></thead>
             <tbody>{audit.data.items.map((entry) => <tr key={entry.id}>
               <td><div className="admin-action-cell"><ShieldCheck size={15} /><code>{entry.action}</code></div></td>
-              <td>{entry.actorEmail || '—'}{entry.actorId && <span className="admin-table-note">{entry.actorId}</span>}</td>
+              <td><span className="admin-audit-actor">{entry.actorEmail || '—'}</span>{entry.actorId && <span className="admin-table-note">{entry.actorId}</span>}</td>
               <td><Badge tone="blue">{entry.targetType}</Badge>{entry.targetId && <code className="admin-target-id">{entry.targetId}</code>}</td>
               <td className="admin-nowrap">{entry.ipAddress ?? '—'}</td>
               <td>{entry.details ? <details className="admin-details"><summary>{t('Details')}</summary><pre>{formatDetails(entry.details)}</pre></details> : '—'}</td>

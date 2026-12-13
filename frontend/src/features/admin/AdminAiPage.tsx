@@ -4,12 +4,13 @@ import { useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../../components/ui'
 import { adminApi } from './api'
-import { AdminPageHeader, AdminPanel, Badge, PageState, StatCard, statusTone, useNumberFormat } from './components'
+import { AdminPageHeader, AdminPanel, Badge, PageState, StatCard, statusTone, useNumberFormat, usePrefersReducedMotion } from './components'
 import { useAdminT } from './i18n'
 
 export default function AdminAiPage() {
   const t = useAdminT()
   const number = useNumberFormat()
+  const reducedMotion = usePrefersReducedMotion()
   const [days, setDays] = useState(30)
   const usage = useQuery({ queryKey: ['admin', 'ai', days], queryFn: () => adminApi.aiUsage(days) })
   return <>
@@ -46,15 +47,15 @@ export default function AdminAiPage() {
                 <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5" />
                 <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} minTickGap={18} />
                 <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} allowDecimals={false} />
-                <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, color: 'var(--text)' }} />
-                <Area type="monotone" dataKey="requests" stroke="var(--chart)" fill="url(#admin-ai-fill)" strokeWidth={2} name={t('Requests in range')} />
-                <Area type="monotone" dataKey="failed" stroke="var(--red)" fill="transparent" strokeWidth={1.5} name={t('Failed')} />
+                <Tooltip cursor={{ stroke: 'var(--border-highlight)', strokeDasharray: '3 4' }} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, color: 'var(--text)', boxShadow: '0 18px 40px #08051066' }} />
+                <Area type="monotone" dataKey="requests" stroke="var(--chart)" fill="url(#admin-ai-fill)" strokeWidth={2} name={t('Requests in range')} isAnimationActive={!reducedMotion} animationDuration={760} animationEasing="ease-out" />
+                <Area type="monotone" dataKey="failed" stroke="var(--red)" fill="transparent" strokeWidth={1.5} name={t('Failed')} isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" />
               </AreaChart>
             </ResponsiveContainer>}
           </div>
         </AdminPanel>
 
-        <div className="admin-grid-2">
+        <div className="admin-stack">
           <AdminPanel title={t('Usage by model')}>
             <div className="admin-table-wrap"><table className="admin-table compact">
               <thead><tr><th>{t('Role')}</th><th>{t('Requests in range')}</th><th>{t('Failed')}</th><th>{t('Input tokens')}</th><th>{t('Output tokens')}</th></tr></thead>

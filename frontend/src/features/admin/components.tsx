@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Button, Empty, ErrorState, Skeleton, cn } from '../../components/ui'
 import { useAdminPreferences } from './preferences'
 import { useAdminT } from './i18n'
@@ -61,6 +61,23 @@ export function Pagination({ offset, limit, total, onChange }: {
       <Button size="small" onClick={() => onChange(offset + limit)} disabled={offset + limit >= total}>{t('Next')}<ChevronRight size={15} /></Button>
     </div>
   </div>
+}
+
+/**
+ * Recharts animates in JavaScript, so the global reduced-motion CSS rule cannot
+ * stop it. Charts call this hook and disable their animation when the visitor
+ * asks for reduced motion at the operating-system level.
+ */
+export function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReduced(query.matches)
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [])
+  return reduced
 }
 
 export function useNumberFormat() {

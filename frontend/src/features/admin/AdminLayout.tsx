@@ -36,6 +36,7 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
 
   return <div className="admin-shell">
     <a className="admin-skip" href="#admin-content">Skip to content</a>
+    <div className="admin-ambient" aria-hidden="true" />
     {open && <button className="admin-scrim" aria-label={t('Close menu')} onClick={() => setOpen(false)} />}
     <aside className={cn('admin-sidebar', open && 'admin-sidebar-open')} aria-label={t('Administration')}>
       <div className="admin-brand">
@@ -78,7 +79,11 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
           </Badge>
         </div>
       </header>
-      <main id="admin-content" className="admin-content">{children}</main>
+      <main id="admin-content" className="admin-content">
+        {/* Keying on the route replays the short entrance transition without
+            remounting the sidebar or re-fetching any page data. */}
+        <div className="admin-view" key={location.pathname}>{children}</div>
+      </main>
     </div>
   </div>
 }

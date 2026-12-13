@@ -157,6 +157,22 @@ Open `http://127.0.0.1:5173/auth/login` and sign in with an administrative accou
 The panel keeps its own appearance preferences (light/dark, English/Azerbaijani/Turkish) separately from the student
 workspace, and remains usable from desktop to mobile widths.
 
+## Visual design
+
+The panel uses the same approved premium purple identity as the public site and the student workspace. There is no
+separate admin palette: `frontend/src/features/admin/admin.css` is scoped under `.admin-shell` and consumes the shared
+tokens from `styles.css` (light) and `phase5.css` (dark) — `--bg`, `--surface`, `--surface-soft`, `--border`,
+`--border-interactive`, `--border-highlight`, `--text`, `--muted`, `--primary`, `--chart`, `--violet`, `--glass`,
+`--primary-fill`, `--shell-background` and the semantic tones.
+
+- Surfaces are glass panels over a fixed ambient purple glow; elevation is restrained to card hover and dialogs.
+- Navigation animates in once when the portal opens, not on every route change; route content replays a short
+  `admin-view-in` transition keyed on the pathname, so the sidebar never remounts or refetches.
+- Data visualisation keeps Recharts entrance animation, disabled through `usePrefersReducedMotion` when the visitor asks
+  for reduced motion (Recharts animates in JavaScript, so CSS alone cannot stop it).
+- Every animation and transform is also disabled by the global `prefers-reduced-motion` and `.reduce-motion` rules.
+- The animated robot 404 remains the only thing an unauthorized visitor sees at `/admin` and `/app/admin`.
+
 ## Verification
 
 - Backend: `dotnet build NeuroLearn.sln -c Release`, `dotnet test NeuroLearn.sln -c Release` with
@@ -168,6 +184,9 @@ workspace, and remains usable from desktop to mobile widths.
 - Frontend: `npm run typecheck`, `npm run lint`, `npm run build`, `npm test`.
 - Playwright covers the animated 404 page at desktop and mobile widths, the articulated head-shake, reduced motion,
   and the fact that anonymous and student sessions see 404 at `/admin` and `/app/admin` while the API returns 401/403.
+- `tests/real/admin-design.spec.ts` additionally verifies the premium shell, navigation and dialog transitions, both
+  themes, the language switch, the AI chart, the mobile drawer and reduced motion against a real administrator session.
+  It self-skips unless `ADMIN_TEST_EMAIL` and `ADMIN_TEST_PASSWORD` are set; it never falls back to a fake session.
 - Screenshots captured from a real API session are stored in `docs/admin/screenshots/`.
 
 ## Screenshots
