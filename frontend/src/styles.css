@@ -5,22 +5,24 @@
 :root {
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
   color-scheme: light;
-  --bg: #f7f8fc; --surface: #fff; --surface-soft: #f3f4fa; --border: #e2e5ef;
-  --text: #191d34; --muted: #555e75; --primary: #5041d4; --primary-hover: #4334ba; --chart: #6555ed;
-  --violet: #5041d4; --violet-bg: #efedff; --blue: #2759b5; --blue-bg: #eaf1ff;
+  --bg: #f7f4fc; --surface: #fff; --surface-soft: #f1eafb; --border: #e4d9f5;
+  --text: #1b1025; --muted: #5b4f6e; --primary: #7928e8; --primary-hover: #6420c4; --chart: #7928e8;
+  --violet: #7928e8; --violet-bg: #f1e6fd; --blue: #2759b5; --blue-bg: #eaf1ff;
   --rose: #a5366c; --rose-bg: #faedf5; --amber: #8c500a; --amber-bg: #fff2d9;
   --green: #14674e; --green-bg: #e4f5ed; --red: #a63840; --red-bg: #fcebed;
-  --shadow: 0 1px 2px #1e245409; --radius: 12px; --sidebar: 244px;
+  --border-interactive: #6d28d9; --border-highlight: #a855f7;
+  --shadow: 0 1px 2px #29134209; --radius: 12px; --sidebar: 244px;
   --nav-ease: cubic-bezier(.24, .78, .32, 1);
 }
 :root.dark {
   color-scheme: dark;
-  --bg: #111321; --surface: #191c2e; --surface-soft: #22263a; --border: #343950;
-  --text: #f0f0ff; --muted: #b4bad2; --primary: #a497ff; --primary-hover: #c1b8ff; --chart: #a69bff;
-  --violet: #c0b7ff; --violet-bg: #312851; --blue: #a7c7ff; --blue-bg: #273956;
-  --rose: #ffb5d7; --rose-bg: #4b2b42; --amber: #ffcc87; --amber-bg: #493322;
-  --green: #91e0b8; --green-bg: #213d39; --red: #ffb4bb; --red-bg: #492b39;
-  --shadow: 0 1px 2px #0003;
+  --bg: #080510; --surface: #190d2b; --surface-soft: #10091c; --border: #291342;
+  --text: #f5f0ff; --muted: #b9aec9; --primary: #7928e8; --primary-hover: #9333ea; --chart: #a855f7;
+  --violet: #c084fc; --violet-bg: #2b1448; --blue: #60a5fa; --blue-bg: #1e2a4a;
+  --rose: #e9a6d6; --rose-bg: #3a2140; --amber: #fbbf24; --amber-bg: #3d2e12;
+  --green: #22c55e; --green-bg: #163322; --red: #f87171; --red-bg: #3d1e22;
+  --border-interactive: #6d28d9; --border-highlight: #a855f7;
+  --shadow: 0 1px 2px #0006;
 }
 .high-contrast { --text: #101020; --muted: #272940; --border: #8185a0; }
 .dark.high-contrast { --text: #fff; --muted: #eeeaff; --border: #a9aec7; }

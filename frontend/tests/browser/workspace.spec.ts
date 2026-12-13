@@ -61,11 +61,11 @@ for (const width of [375, 768, 1440]) {
     page.on('pageerror', (error) => errors.push(error.message))
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Know what to study next.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Learn smarter. Grow faster.' })).toBeVisible()
     await page.getByRole('button', { name: 'Adaptive Exams' }).click()
     await expect(page.getByRole('heading', { name: 'Programming foundations diagnostic' })).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-    await page.getByRole('link', { name: 'Explore the workspace' }).click()
+    await page.getByRole('link', { name: 'Get Started' }).click()
     await expect(page.getByRole('heading', { name: 'Welcome back, Alex' })).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     if (width < 950) {
