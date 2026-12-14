@@ -21,7 +21,7 @@ public static class AuthEmailTemplates
             "Your NeuroLearn verification code",
             "Verify your email",
             "Use this six-digit code to finish creating your NeuroLearn AI account.",
-            "This code expires in 10 minutes.",
+            "This code expires in {0} min. If you requested a new code, use the most recent one.",
             "If you didn't request this, you can safely ignore this email.",
             "Reset your NeuroLearn password",
             "Reset your password",
@@ -35,7 +35,7 @@ public static class AuthEmailTemplates
             "NeuroLearn təsdiq kodunuz",
             "E-poçt ünvanınızı təsdiqləyin",
             "NeuroLearn AI hesabınızı tamamlamaq üçün bu altırəqəmli kodu daxil edin.",
-            "Bu kodun etibarlılıq müddəti 10 dəqiqədir.",
+            "Bu kodun etibarlılıq müddəti {0} dəqiqədir. Yeni kod istəmisinizsə, ən son göndərilən kodu istifadə edin.",
             "Bu tələbi siz göndərməmisinizsə, bu e-poçtu nəzərə almaya bilərsiniz.",
             "NeuroLearn şifrənizi sıfırlayın",
             "Şifrənizi sıfırlayın",
@@ -49,7 +49,7 @@ public static class AuthEmailTemplates
             "NeuroLearn doğrulama kodunuz",
             "E-posta adresinizi doğrulayın",
             "NeuroLearn AI hesabınızı tamamlamak için bu altı haneli kodu girin.",
-            "Bu kodun geçerlilik süresi 10 dakikadır.",
+            "Bu kodun geçerlilik süresi {0} dakikadır. Yeni kod istediyseniz en son gönderilen kodu kullanın.",
             "Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz.",
             "NeuroLearn şifrenizi sıfırlayın",
             "Şifrenizi sıfırlayın",
@@ -67,21 +67,22 @@ public static class AuthEmailTemplates
         return locale is "az" or "tr" ? locale : "en";
     }
 
-    public static EmailMessage Verification(string email, string code, string? language)
+    public static EmailMessage Verification(string email, string code, string? language, int lifetimeMinutes)
     {
         var locale = Language(language);
         var copy = Copies[locale];
         var safeCode = WebUtility.HtmlEncode(code);
+        var expiry = string.Format(System.Globalization.CultureInfo.InvariantCulture, copy.VerifyExpiry, lifetimeMinutes);
         var body = $"""
             <p style="margin:0 0 18px;color:#332a4d;font-size:16px;line-height:24px">{Html(copy.VerifyIntro)}</p>
             <div style="margin:0 0 18px;padding:22px 16px;background:#f4f0fd;border:1px solid #e2d7fb;border-radius:14px;text-align:center">
               <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:34px;letter-spacing:10px;font-weight:700;color:#3b1d6e">{safeCode}</div>
             </div>
-            <p style="margin:0 0 8px;color:#5c5375;font-size:14px;line-height:22px">{Html(copy.VerifyExpiry)}</p>
+            <p style="margin:0 0 8px;color:#5c5375;font-size:14px;line-height:22px">{Html(expiry)}</p>
             <p style="margin:0;color:#8a82a0;font-size:13px;line-height:21px">{Html(copy.VerifyIgnore)}</p>
             """;
         return new(email, copy.VerifySubject, Wrap(locale, copy.VerifyHeading, copy.VerifySubject, body, copy.Footer),
-            Plain(copy.VerifyHeading, copy.VerifyIntro, $"    {code}", copy.VerifyExpiry, copy.VerifyIgnore, copy.Footer));
+            Plain(copy.VerifyHeading, copy.VerifyIntro, $"    {code}", expiry, copy.VerifyIgnore, copy.Footer));
     }
 
     public static EmailMessage PasswordReset(string email, string link, string? language)
@@ -106,20 +107,20 @@ public static class AuthEmailTemplates
         <!doctype html>
         <html lang="{Html(language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>{Html(title)}</title></head>
-        <body style="margin:0;padding:0;background:#f4f1fb">
+        <body style="margin:0;padding:0;background:#f4f1fb;font-family:Arial,Helvetica,sans-serif">
+        <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{Html(title)}</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1fb">
         <tr><td align="center" style="padding:36px 16px">
-        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e6ddf7;border-radius:18px;overflow:hidden">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e6ddf7;border-radius:18px;overflow:hidden;font-family:Arial,Helvetica,sans-serif">
         <tr><td style="background-color:#5b2fae;background-image:linear-gradient(135deg,#2f1557 0%,#5b2fae 55%,#7b4ae0 100%);padding:26px 30px">
           <div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.3px">NeuroLearn AI</div>
-          <div style="color:#d9c9ff;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;margin-top:6px">Team Inception &middot; Ryze Hacks 2026</div>
         </td></tr>
         <tr><td style="padding:30px 30px 8px">
           <h1 style="margin:0 0 16px;color:#2b1b4d;font-size:22px;line-height:30px;font-weight:700">{Html(heading)}</h1>
           {body}
         </td></tr>
         <tr><td style="padding:18px 30px 26px;border-top:1px solid #efe9fb;color:#8a82a0;font-size:12px;line-height:19px">
-          {Html(footer)}<br><span style="color:#6d3bd4;font-weight:600">neurolearn.ai</span>
+          {Html(footer)}<br><span style="color:#6d3bd4;font-weight:600">NeuroLearn AI</span>
         </td></tr>
         </table></td></tr></table></body></html>
         """;

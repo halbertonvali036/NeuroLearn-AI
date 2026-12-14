@@ -1,14 +1,19 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NeuroLearn.Application;
 using NeuroLearn.Infrastructure;
 using Npgsql;
@@ -35,12 +40,52 @@ public sealed class AuthenticationTests
     [InlineData("tr", "NeuroLearn doğrulama kodunuz", "NeuroLearn şifrenizi sıfırlayın")]
     public void AuthEmailsMatchTheRecipientsLanguage(string language, string verificationSubject, string resetSubject)
     {
-        var verification = AuthEmailTemplates.Verification("student@example.test", "123456", language);
+        var verification = AuthEmailTemplates.Verification("student@example.test", "001234", language, lifetimeMinutes: 17);
         var reset = AuthEmailTemplates.PasswordReset("student@example.test", "https://app.example.test/auth/reset", language);
         Assert.Equal(verificationSubject, verification.Subject);
         Assert.Equal(resetSubject, reset.Subject);
         Assert.Contains($"<html lang=\"{language}\">", verification.Html);
         Assert.Contains($"<html lang=\"{language}\">", reset.Html);
+        Assert.Contains("001234", verification.Text);
+        Assert.Contains("17", verification.Text);
+        Assert.Contains("30", reset.Text);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task ResendPostsBrandedHtmlAndTextAndReportsRejectedSends(HttpStatusCode status)
+    {
+        var key = "re_" + Guid.NewGuid().ToString("N");
+        var message = AuthEmailTemplates.Verification("student@example.test", "001234", "az", lifetimeMinutes: 10);
+        using var handler = new ResendHandler(async (request, ct) =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("https://api.resend.com/emails", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.True(request.Headers.Authorization?.Parameter == key);
+            using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal("NeuroLearn AI <no-reply@mail.example.test>", data.RootElement.GetProperty("from").GetString());
+            Assert.Equal(message.To, data.RootElement.GetProperty("to")[0].GetString());
+            Assert.Equal(message.Subject, data.RootElement.GetProperty("subject").GetString());
+            Assert.Equal(message.Html, data.RootElement.GetProperty("html").GetString());
+            Assert.Equal(message.Text, data.RootElement.GetProperty("text").GetString());
+            return new HttpResponseMessage(status);
+        });
+        using var http = new HttpClient(handler);
+        var sender = new EmailDelivery(Options.Create(new EmailOptions
+        {
+            Provider = "resend", ResendApiKey = key, FromAddress = "no-reply@mail.example.test"
+        }), new EmailClientFactory(http), NullLogger<EmailDelivery>.Instance);
+
+        Assert.True(sender.IsConfigured);
+        if (status == HttpStatusCode.OK) await sender.SendAsync(message, CancellationToken.None);
+        else
+        {
+            var error = await Assert.ThrowsAsync<EmailDeliveryException>(() => sender.SendAsync(message, CancellationToken.None));
+            Assert.Equal($"Email delivery failed ({(int)status}).", error.Message);
+        }
     }
 
     [PostgresFact]
@@ -110,12 +155,13 @@ public sealed class AuthenticationTests
     public async Task FiveFailedAttemptsInvalidateTheCodeAndResendIsPaced()
     {
         var mail = new CapturingEmailSender();
+        var clock = new TestClock();
         await using var factory = await Factory(new()
         {
             ["Auth:RequireEmailVerification"] = "true", ["Email:Host"] = "smtp.example.test",
             ["Email:FromAddress"] = "no-reply@example.test", ["Email:AppBaseUrl"] = "https://app.example.test",
             ["Auth:Codes:ResendCooldownSeconds"] = "1"
-        }, mail);
+        }, mail, clock: clock);
         using var client = Client(factory);
         var email = Email();
         await Call(client, "POST", "/auth/register", new { email, Password, name = "Fictional Learner" });
@@ -135,13 +181,39 @@ public sealed class AuthenticationTests
         var (unknown, _) = await Call(client, "POST", "/auth/resend-verification", new { email = Email() });
         Assert.NotNull(unknown.GetProperty("message").GetString());
 
-        await Task.Delay(1100);
+        clock.Advance(TimeSpan.FromSeconds(2));
         await Call(client, "POST", "/auth/resend-verification", new { email });
         Assert.Equal(2, mail.Messages.Count);
         var replacement = Code(mail.Messages[^1].Text);
         var (accepted, cookie) = await Call(client, "POST", "/auth/verify-email", new { email, code = replacement, Password });
         Assert.NotNull(cookie);
         Assert.NotNull(accepted.GetProperty("accessToken").GetString());
+    }
+
+    [PostgresFact]
+    public async Task VerificationExpiresAndResendsStopAtTheHourlyCap()
+    {
+        var mail = new CapturingEmailSender();
+        var clock = new TestClock();
+        await using var factory = await Factory(new()
+        {
+            ["Auth:RequireEmailVerification"] = "true", ["Auth:Codes:LifetimeMinutes"] = "1",
+            ["Auth:Codes:MaxSendsPerHour"] = "2"
+        }, mail, clock: clock);
+        using var client = Client(factory);
+        var email = Email();
+        await Call(client, "POST", "/auth/register", new { email, Password, name = "Fictional Learner" });
+        var expired = Code(Assert.Single(mail.Messages).Text);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Send(client, "POST", "/auth/verify-email", new { email, code = expired, Password })).Status);
+        await Call(client, "POST", "/auth/resend-verification", new { email });
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Call(client, "POST", "/auth/resend-verification", new { email });
+        Assert.Equal(2, mail.Messages.Count);
+        clock.Advance(TimeSpan.FromHours(1));
+        await Call(client, "POST", "/auth/resend-verification", new { email });
+        Assert.Equal(3, mail.Messages.Count);
     }
 
     [PostgresFact]
@@ -222,7 +294,13 @@ public sealed class AuthenticationTests
     [PostgresFact]
     public async Task PasswordResetSendsALinkRevokesPriorSessionsAndDoesNotEnumerate()
     {
-        var mail = new CapturingEmailSender();
+        var providerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providerReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mail = new CapturingEmailSender(async ct =>
+        {
+            providerStarted.TrySetResult();
+            await providerReleased.Task.WaitAsync(ct);
+        });
         await using var factory = await Factory(new()
         {
             ["Email:Host"] = "smtp.example.test", ["Email:FromAddress"] = "no-reply@example.test",
@@ -236,16 +314,17 @@ public sealed class AuthenticationTests
         var (unknown, _) = await Call(client, "POST", "/auth/forgot-password", new { email = Email() });
         Assert.Empty(mail.Messages);
         Assert.NotNull(unknown.GetProperty("message").GetString());
-        var (known, _) = await Call(client, "POST", "/auth/forgot-password", new { email });
+        var (known, _) = await Call(client, "POST", "/auth/forgot-password", new { email }).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(unknown.GetRawText(), known.GetRawText());
+        await providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(mail.Messages);
+        providerReleased.SetResult();
+        await mail.WaitForMessage();
         Assert.Single(mail.Messages);
 
         var resetMessage = mail.Messages[^1];
         Assert.Contains("reset", resetMessage.Subject, StringComparison.OrdinalIgnoreCase);
-        var link = Regex.Match(resetMessage.Text, @"https://\S+/auth/reset\S*").Value;
-        Assert.False(string.IsNullOrWhiteSpace(link));
-        var fragment = link.Split('#')[1];
-        var token = Uri.UnescapeDataString(fragment.Split('&').Single(part => part.StartsWith("token="))["token=".Length..]);
+        var token = ResetToken(resetMessage);
 
         var newPassword = $"Reset-{Guid.NewGuid():N}-16";
         await Call(client, "POST", "/auth/reset-password", new { email, password = newPassword, token });
@@ -265,11 +344,109 @@ public sealed class AuthenticationTests
         Assert.NotNull(login.GetProperty("accessToken").GetString());
     }
 
+    [PostgresFact]
+    public async Task RecoveryCapsSendsKeepsGoogleOnlyAccountsPasswordlessAndAllowsLinkedPasswordAccounts()
+    {
+        var mail = new CapturingEmailSender();
+        var google = new ScriptedGoogleValidator();
+        var clock = new TestClock();
+        await using var factory = await Factory(new() { ["Auth:Codes:MaxSendsPerHour"] = "2" }, mail, google, clock);
+        using var client = Client(factory);
+        var googleOnly = Email();
+        google.Identities["google-only"] = new($"google-{Guid.NewGuid():N}", googleOnly, "Google Learner", true, true);
+        await Call(client, "POST", "/auth/google", new { credential = "google-only" });
+        var linked = Email();
+        await Call(client, "POST", "/auth/register", new { email = linked, Password, name = "Linked Learner" });
+        google.Identities["linked"] = new($"google-{Guid.NewGuid():N}", linked, "Linked Learner", true, true);
+        var (linkedSession, _) = await Call(client, "POST", "/auth/google", new { credential = "linked" });
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            var user = await users.FindByEmailAsync(googleOnly) ?? throw new InvalidOperationException("Missing test user.");
+            var oldToken = WebEncoders.Base64UrlEncode(System.Text.Encoding.UTF8.GetBytes(await users.GeneratePasswordResetTokenAsync(user)));
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await Send(client, "POST", "/auth/reset-password", new { email = googleOnly, password = Password, token = oldToken })).Status);
+        }
+
+        async Task SendRecovery(string address)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<Sessions>()
+                .SendPasswordReset(address, "https://app.example.test/auth/reset", CancellationToken.None);
+        }
+
+        await SendRecovery(googleOnly);
+        Assert.Empty(mail.Messages);
+        await Task.WhenAll(SendRecovery(linked), SendRecovery(linked.ToUpperInvariant()));
+        Assert.Single(mail.Messages);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await SendRecovery(linked);
+        var token = ResetToken(mail.Messages[^1]);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await SendRecovery(linked);
+        Assert.Equal(2, mail.Messages.Count);
+
+        var newPassword = $"Reset-{Guid.NewGuid():N}-16";
+        await Call(client, "POST", "/auth/reset-password", new { email = linked, password = newPassword, token });
+        var (googleSession, _) = await Call(client, "POST", "/auth/google", new { credential = "linked" });
+        var (passwordSession, _) = await Call(client, "POST", "/auth/login", new { email = linked, password = newPassword });
+        var linkedId = linkedSession.GetProperty("account").GetProperty("userId").GetGuid();
+        Assert.Equal(linkedId, googleSession.GetProperty("account").GetProperty("userId").GetGuid());
+        Assert.Equal(linkedId, passwordSession.GetProperty("account").GetProperty("userId").GetGuid());
+    }
+
+    [PostgresFact]
+    public async Task ExpiredResetTokenLeavesTheOldPasswordAndSessionInPlace()
+    {
+        var mail = new CapturingEmailSender();
+        await using var factory = await Factory(new() { ["Email:AppBaseUrl"] = "https://app.example.test" },
+            mail, resetTokenLifetime: TimeSpan.Zero);
+        using var client = Client(factory);
+        var email = Email();
+        var (session, _) = await Call(client, "POST", "/auth/register", new { email, Password, name = "Fictional Learner" });
+        await Call(client, "POST", "/auth/forgot-password", new { email });
+        await mail.WaitForMessage();
+        var token = ResetToken(Assert.Single(mail.Messages));
+        var password = $"Reset-{Guid.NewGuid():N}-16";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, "POST", "/auth/reset-password", new { email, password, token })).Status);
+        Authenticate(client, session);
+        await AssertStatus(client.GetAsync("/api/v1/auth/me"), HttpStatusCode.OK);
+        await Call(client, "POST", "/auth/login", new { email, Password });
+    }
+
+    [PostgresFact]
+    public async Task PublicEmailRequestsAreRateLimitedWithoutCheckingAccountExistence()
+    {
+        var mail = new CapturingEmailSender();
+        await using var factory = await Factory(new() { ["Email:AppBaseUrl"] = "https://app.example.test" }, mail);
+        using var client = Client(factory);
+        for (var request = 0; request < 10; request++)
+        {
+            var (status, _) = await Send(client, "POST", "/auth/forgot-password", new { email = Email() });
+            Assert.Equal(HttpStatusCode.Accepted, status);
+        }
+
+        using var message = Message("POST", "/auth/forgot-password", new { email = Email() });
+        message.Headers.Add("X-Real-IP", "203.0.113.1");
+        using var response = await client.SendAsync(message);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.NotNull(response.Headers.RetryAfter);
+    }
+
     private static string Email() => $"{Guid.NewGuid():N}@example.test";
     private static string Code(string text) => Regex.Match(text, @"(?<!\d)(\d{6})(?!\d)").Groups[1].Value;
 
+    private static string ResetToken(EmailMessage message)
+    {
+        var link = Regex.Match(message.Text, @"https://\S+/auth/reset\S*").Value;
+        Assert.StartsWith("https://app.example.test/auth/reset#", link);
+        return Uri.UnescapeDataString(link.Split('&').Single(part => part.StartsWith("token="))["token=".Length..]);
+    }
+
     private static async Task<WebApplicationFactory<Program>> Factory(
-        Dictionary<string, string?>? configuration = null, IEmailSender? mail = null, IGoogleIdentityValidator? google = null)
+        Dictionary<string, string?>? configuration = null, IEmailSender? mail = null, IGoogleIdentityValidator? google = null,
+        TimeProvider? clock = null, TimeSpan? resetTokenLifetime = null)
     {
         var connection = Environment.GetEnvironmentVariable("NEUROLEARN_TEST_POSTGRES")!;
         if (!(new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test", StringComparison.Ordinal) ?? false))
@@ -286,6 +463,9 @@ public sealed class AuthenticationTests
             {
                 if (mail is not null) services.AddSingleton(mail);
                 if (google is not null) services.AddSingleton(google);
+                if (clock is not null) services.AddSingleton(clock);
+                if (resetTokenLifetime is { } lifetime)
+                    services.PostConfigure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = lifetime);
             });
         });
         await using var scope = factory.Services.CreateAsyncScope();
@@ -338,15 +518,37 @@ public sealed class AuthenticationTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    private sealed class CapturingEmailSender : IEmailSender
+    private sealed class CapturingEmailSender(Func<CancellationToken, Task>? beforeSend = null) : IEmailSender
     {
+        private readonly ConcurrentQueue<EmailMessage> messages = new();
+        private readonly TaskCompletionSource firstMessage = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IsConfigured => true;
-        public List<EmailMessage> Messages { get; } = [];
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        public IReadOnlyList<EmailMessage> Messages => messages.ToArray();
+        public Task WaitForMessage() => firstMessage.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
         {
-            Messages.Add(message);
-            return Task.CompletedTask;
+            if (beforeSend is not null) await beforeSend(cancellationToken);
+            messages.Enqueue(message);
+            firstMessage.TrySetResult();
         }
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan time) => now += time;
+    }
+
+    private sealed class EmailClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
+    }
+
+    private sealed class ResendHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
     }
 
     private sealed class ScriptedGoogleValidator : IGoogleIdentityValidator

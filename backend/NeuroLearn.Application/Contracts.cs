@@ -28,7 +28,7 @@ public record VerifyEmailRequest([Required, EmailAddress, StringLength(254)] str
     [Required, RegularExpression("^[0-9]{6}$", ErrorMessage = "Enter the six-digit code.")] string Code,
     [Required, StringLength(128)] string Password);
 public record GoogleSignInRequest([Required, StringLength(4096)] string Credential);
-public record VerificationPendingDto(bool VerificationRequired, string Email);
+public record VerificationPendingDto(bool VerificationRequired, string Email, int ResendCooldownSeconds);
 public record ChangePasswordRequest([Required, StringLength(128)] string CurrentPassword,
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles);

@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "git": { "deploymentEnabled": { "feature/authentication": false } },
+  "git": { "deploymentEnabled": { "feature/authentication": false, "feature/email-production": false } },
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
   "headers": [{ "source": "/(.*)", "headers": [
     { "key": "Referrer-Policy", "value": "no-referrer" },

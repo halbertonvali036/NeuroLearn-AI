@@ -33,7 +33,8 @@ public sealed class EmailOptions
     public bool IsResend => string.Equals(Provider, "resend", StringComparison.OrdinalIgnoreCase);
 
     public bool IsConfigured => MailAddress.TryCreate(FromAddress, out var sender) && sender.Address == FromAddress &&
-        (IsSmtp ? !string.IsNullOrWhiteSpace(Host) : IsResend && !string.IsNullOrWhiteSpace(ResendApiKey));
+        (IsSmtp ? !string.IsNullOrWhiteSpace(Host) : IsResend &&
+            ResendApiKey is { Length: > 3 } key && key.StartsWith("re_", StringComparison.Ordinal) && !key.Any(char.IsWhiteSpace));
 
     public bool HasResetPage => TryResetPage(out _);
 
@@ -121,7 +122,7 @@ public sealed class EmailDelivery(
         {
             from, to = new[] { message.To }, subject = message.Subject, html = message.Html, text = message.Text
         }), Encoding.UTF8, "application/json");
-        using var response = await http.SendAsync(request, ct);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
         {
             logger.LogWarning("Resend API rejected a message ({Status}).", (int)response.StatusCode);

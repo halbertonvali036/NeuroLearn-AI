@@ -17,7 +17,7 @@ public record RegisterResult(IssuedSession? Session, bool VerificationRequired, 
 
 public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManager<User> signIn,
     IAccessTokenIssuer issuer, IEmailSender email, AuthCodes codes, IOptions<AuthOptions> auth,
-    IOptions<EmailOptions> emailOptions, IGoogleIdentityValidator google, PlatformSettings platformSettings,
+    IGoogleIdentityValidator google, PlatformSettings platformSettings,
     TimeProvider clock, IPrivateFiles files)
 {
     private static RequestProblem InvalidCredentials() => new(401, "Invalid credentials or session");
@@ -26,6 +26,7 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
     private static RequestProblem InvalidReset() => RequestProblem.Invalid("Invalid or expired reset token.");
     private DateTimeOffset Now => clock.GetUtcNow();
     private bool VerificationRequired => auth.Value.RequireEmailVerification;
+    public int ResendCooldownSeconds => codes.ResendCooldownSeconds;
     private const string GoogleProvider = "Google";
 
     public async Task<RegisterResult> Register(RegisterRequest input, CancellationToken ct)
@@ -51,11 +52,11 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         db.Preferences.Add(new() { UserId = user.Id, Language = input.Language ?? "en" });
         if (VerificationRequired)
         {
-            var issued = await codes.IssueAsync(user.Id, EmailCodePurpose.VerifyEmail, enforceCooldown: false, ct)
+            var code = await codes.IssueVerificationAsync(user.Id, ct)
                 ?? throw new RequestProblem(429, "Please wait before requesting another code");
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            await SendIfAvailable(AuthEmailTemplates.Verification(address, issued.Code, input.Language), ct);
+            await SendIfAvailable(AuthEmailTemplates.Verification(address, code, input.Language, codes.LifetimeMinutes), ct);
             return new(null, true, user.Email!);
         }
         var session = await NewSession(user, Guid.NewGuid(), Now.AddDays(30), "auth.registered", ct);
@@ -129,13 +130,13 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         if (user?.Email is null || user.DisabledAt.HasValue || user.EmailConfirmed) return;
         await using var transaction = await db.LockOwner(user.Id, ct);
         await db.Entry(user).ReloadAsync(ct);
-        if (db.Entry(user).State == EntityState.Detached || user.DisabledAt.HasValue || user.EmailConfirmed)
+        if (db.Entry(user).State == EntityState.Detached || user.Email is null || user.DisabledAt.HasValue || user.EmailConfirmed)
         {
             await transaction.CommitAsync(ct);
             return;
         }
-        var issued = await codes.IssueAsync(user.Id, EmailCodePurpose.VerifyEmail, enforceCooldown: true, ct);
-        if (issued is null)
+        var code = await codes.IssueVerificationAsync(user.Id, ct);
+        if (code is null)
         {
             await transaction.CommitAsync(ct);
             return;
@@ -143,7 +144,7 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         await db.SaveChangesAsync(ct);
         var language = await Language(user.Id, ct);
         await transaction.CommitAsync(ct);
-        await SendIfAvailable(AuthEmailTemplates.Verification(user.Email, issued.Code, language), ct);
+        await SendIfAvailable(AuthEmailTemplates.Verification(user.Email, code, language, codes.LifetimeMinutes), ct);
     }
 
     /// <summary>Signs in with a verified Google ID token, creating a Student account or safely linking an existing
@@ -281,18 +282,26 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         await transaction.CommitAsync(ct);
     }
 
-    public async Task Forgot(string rawEmail, CancellationToken ct)
+    public async Task SendPasswordReset(string rawEmail, string page, CancellationToken ct)
     {
-        // Transport configuration is checked before any lookup, so an unconfigured deployment fails uniformly
-        // instead of leaking which addresses exist.
-        if (!email.IsConfigured || !emailOptions.Value.TryResetPage(out var page))
-            throw new RequestProblem(503, "Password reset email delivery is not configured");
         var user = await users.FindByEmailAsync(rawEmail.Trim());
-        if (user?.Email is null || user.DisabledAt.HasValue) return;
-        var token = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(await users.GeneratePasswordResetTokenAsync(user)));
-        // Keep credentials out of proxy/access logs; the browser reads the fragment.
-        var link = $"{page}#email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(token)}";
-        await SendIfAvailable(AuthEmailTemplates.PasswordReset(user.Email, link, await Language(user.Id, ct)), ct);
+        if (user is null) return;
+        EmailMessage message;
+        await using (var transaction = await db.LockOwner(user.Id, ct))
+        {
+            await db.Entry(user).ReloadAsync(ct);
+            if (db.Entry(user).State == EntityState.Detached || user.Email is null || user.DisabledAt.HasValue ||
+                !await users.HasPasswordAsync(user) || !await codes.ReservePasswordResetAsync(user.Id, ct))
+                return;
+
+            var token = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(await users.GeneratePasswordResetTokenAsync(user)));
+            // Keep credentials out of proxy/access logs; the browser reads the fragment.
+            var link = $"{page}#email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(token)}";
+            message = AuthEmailTemplates.PasswordReset(user.Email, link, await Language(user.Id, ct));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        await SendIfAvailable(message, ct);
     }
 
     public async Task Reset(ResetRequest input, CancellationToken ct)
@@ -300,7 +309,7 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         var user = await users.FindByEmailAsync(input.Email.Trim()) ?? throw InvalidReset();
         await using var transaction = await db.LockOwner(user.Id, ct);
         await db.Entry(user).ReloadAsync(ct);
-        if (db.Entry(user).State == EntityState.Detached || user.DisabledAt.HasValue)
+        if (db.Entry(user).State == EntityState.Detached || user.DisabledAt.HasValue || !await users.HasPasswordAsync(user))
             throw InvalidReset();
         string token;
         try { token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(input.Token)); }

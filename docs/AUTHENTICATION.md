@@ -9,12 +9,12 @@ where to click, and what the security properties are.
 
 | Flow | Endpoint | Behaviour |
 | --- | --- | --- |
-| Register (password) | `POST /api/v1/auth/register` | Creates a Student account. When verification is required the response is **202** with `{ verificationRequired: true, email }` and a six-digit code is emailed; no session or cookie is issued yet. |
+| Register (password) | `POST /api/v1/auth/register` | Creates a Student account. When verification is required the response is **202** with `{ verificationRequired: true, email, resendCooldownSeconds }` and a six-digit code is emailed; no session or cookie is issued yet. |
 | Verify email | `POST /api/v1/auth/verify-email` | `{ email, code, password }` → checks both the registration password and the code, confirms the mailbox, and issues the normal session. |
 | Resend code | `POST /api/v1/auth/resend-verification` | `{ email }` → always the same generic acknowledgement. A real message is sent only for an existing, unconfirmed, non-disabled account, and only outside the cooldown/ hourly cap. |
 | Login (password) | `POST /api/v1/auth/login` | If the account exists and the password is correct but the mailbox is unconfirmed, returns **403** with `code: "email_verification_required"` (no session). The frontend switches to the code step. |
 | Google Sign-In | `POST /api/v1/auth/google` | `{ credential }` where `credential` is the Google Identity Services ID token. Validated server-side; creates or links an account and returns a normal session. |
-| Forgot password | `POST /api/v1/auth/forgot-password` | Generic acknowledgement; emails a single-use reset link when the account is eligible. Requires both a configured transport and `Email__AppBaseUrl`. |
+| Forgot password | `POST /api/v1/auth/forgot-password` | Generic acknowledgement before checking the account or contacting the provider. Emails a single-use reset link for eligible password accounts, including password accounts linked to Google. Google-only accounts continue to use Google Sign-In. Requires a configured transport and `Email__AppBaseUrl`. |
 | Reset password | `POST /api/v1/auth/reset-password` | `{ email, password, token }` → sets the new password, marks the mailbox confirmed (delivery proved ownership), consumes any outstanding verification code and **revokes every refresh-token family** for the account. |
 
 Login, refresh, logout and change-password are unchanged in shape; the only addition is the 403 gate above.
@@ -42,9 +42,11 @@ All settings are environment variables (`__` separates configuration sections). 
 | --- | --- | --- |
 | `Auth__RequireEmailVerification` | `true` outside Development/Testing | When `true`, password registrations must confirm their mailbox before login. Leave unset in local dev for instant login. Set to `false` temporarily in production only as a staged rollout switch. |
 | `Auth__Codes__LifetimeMinutes` | `10` | Code lifetime (clamped 1–60). |
-| `Auth__Codes__ResendCooldownSeconds` | `60` | Minimum gap between sends to one account. |
+| `Auth__Codes__ResendCooldownSeconds` | `60` | Minimum gap between sends to one account, tracked separately for verification and password reset. |
 | `Auth__Codes__MaxAttempts` | `5` | Wrong guesses before the code is dead and a resend is required. |
-| `Auth__Codes__MaxSendsPerHour` | `5` | Per-account hourly send cap. |
+| `Auth__Codes__MaxSendsPerHour` | `5` | Per-account hourly cap, tracked separately for verification and password reset. |
+| `Auth__TrustRailwayEdgeClientIp` | `false` | Set `true` only when untrusted auth traffic enters exclusively through Railway's public HTTP edge. The edge [overwrites `X-Real-IP`](https://station.railway.com/questions/title-x-real-ip-header-trust-and-spoo-a8007be6); direct TCP or untrusted private services can supply arbitrary headers. |
+| `Auth__KeyRingPath` | `/data/key-ring` in the API Docker image | Persistent, private ASP.NET Data Protection key storage. A volume mounted at `/data` lets links survive API restarts. Every replica that redeems tokens must share the same key ring. |
 | `Email__Provider` | `smtp` | `smtp` or `resend`. |
 | `Email__Host`, `Email__Port` | —, `587` | SMTP relay host and STARTTLS port. |
 | `Email__Username`, `Email__Password` | — | SMTP credentials. |
@@ -165,44 +167,66 @@ automated mail. Acceptable for a hackathon demo, not for a real student cohort.
    `Email__Password=<16-character app password>`, `Email__FromAddress=<gmail address>`. Keep the app password out of
    chat, screenshots and Git; revoke it if it is ever exposed.
 
-### Resend — recommended for Railway, up to 3,000/month on the free plan
+### Resend — recommended for Railway, 100/day and 3,000/month on the free plan
 
-1. Sign up at <https://resend.com/> and stay on the free plan.
-2. Open **Domains → Add Domain**. Use a domain or subdomain whose DNS you control. Add the DNS records Resend gives
-   you, then click **Verify DNS Records**. Leave click tracking off for reset messages. Without a verified domain,
-   `onboarding@resend.dev` can only send to the Resend account's own inbox.
-3. Open **API Keys → Create API Key**, choose **Sending access** and restrict it to that domain. Copy the key into
-   Railway's secret variable field directly. Use a sender address on the verified domain.
-4. Stage these values in Railway:
+1. Sign up at <https://resend.com/> and stay on the [free plan](https://resend.com/docs/knowledge-base/account-quotas-and-limits).
+2. Open [**Domains → Add Domain**](https://resend.com/domains). Choose a subdomain of a team-owned domain, such as
+   `mail.example.com`, and select a region. At your DNS host, copy each sending record's type, name, value and MX
+   priority exactly as shown by Resend (DKIM and SPF/return-path records). Leave inbound receiving disabled.
+3. In Resend, click **Verify DNS Records** and wait for **Verified**. Under the domain's configuration, leave open
+   and click tracking off so password-reset links aren't rewritten. You don't need a mailbox for the sender address.
+4. Open [**API Keys → Create API Key**](https://resend.com/api-keys), name it `NeuroLearn AI Railway`, choose
+   **Sending access**, and scope it to that verified domain. Paste the key directly into the Railway backend
+   service, **Variables → New Variable**. Use **Seal** for `Email__ResendApiKey`. Never paste it in chat,
+   put it in frontend variables, or commit it.
+5. Stage these variables on the Railway API service. Replace the example sender with an address at the exact
+   verified domain and use the actual public HTTPS frontend origin with no path, query, or fragment:
    ```
    Email__Provider=resend
-   Email__ResendApiKey=re_...
-   Email__FromAddress=no-reply@your-verified-domain
+   Email__ResendApiKey=<sealed sending-only key>
+   Email__FromAddress=no-reply@mail.example.com
    Email__FromName=NeuroLearn AI
    Email__AppBaseUrl=https://neurolearn-ai-nine.vercel.app
+   Auth__RequireEmailVerification=true
    ```
+   Use `Auth__KeyRingPath=/data/key-ring` with a persistent Railway volume at `/data` (this path is already
+   the Docker default). For a public-edge-only Railway API, also set `Auth__TrustRailwayEdgeClientIp=true`.
+   The SMTP variables are not needed with Resend. Stage changes for the coordinated release.
+6. After the approved staging deployment, register with an inbox you control that differs from the Resend
+   account email. Check **Resend → Emails** for delivery and confirm the message arrived. Enter the code, request
+   another if needed after the cooldown, and complete password reset from the received link. Confirm the old
+   password and sessions no longer work and the new password does.
+
+A [verified sending domain is required for arbitrary recipients](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain).
+Without one, `onboarding@resend.dev` can send ordinary test emails only to the email address associated with the
+Resend account. Use this only for a staging inbox smoke test. The team's existing DNS-controlled subdomain works
+on Free; a `vercel.app` or `railway.app` hostname does not give the team DNS control for sender verification.
 
 Emails are purple-branded HTML with a plain-text alternative, localized to English, Azerbaijani or Turkish from the
-recipient's saved language preference. The verification message contains only the six-digit code and expiry; the reset
-message contains the one-time link. Neither includes the user's password or any other secret.
+registration language or recipient's saved language preference. The verification message contains the six-digit code
+and its configured expiry; the reset message contains the one-time link. Neither includes the user's password.
 
 ## Security properties (what is enforced, and where)
 
 - **Codes are stored hashed.** `AuthCodes` keeps an HMAC-SHA256 digest plus a random per-row salt; the plaintext code
   exists only in the outgoing email. A database dump cannot be replayed against the API.
-- **Brute force is bounded per account, not only per IP.** Five wrong guesses (`Auth__Codes__MaxAttempts`) kill the
-  row; resend is limited to one per `ResendCooldownSeconds` and `MaxSendsPerHour` per account; 10 requests/minute/IP
-  are allowed on the verification, resend and Google endpoints on top of the 30/minute general auth budget.
+- **Brute force and email sends are bounded.** Five wrong guesses (`Auth__Codes__MaxAttempts`) invalidate the
+  verification code. Verification and recovery each have a database-backed per-account cooldown and hourly cap.
+  Registration, resend, and forgot-password share a 10/minute/IP budget; verification, reset and Google exchange
+  share a separate 10/minute/IP budget. Other auth endpoints have a 30/minute/IP budget. The HTTP budgets are per instance.
 - **Generic public responses.** Verification-required registration, resend and forgot-password use the same
   acknowledgements whether or not the address exists. Invalid verification, including for already confirmed addresses,
-  returns the same error. Provider calls can still affect response times. Login keeps the dummy-hash path for unknown accounts.
+  returns the same error. Forgot-password queues all valid addresses before lookup or delivery; registration and resend
+  still wait for the transport when they send. Recovery uses a bounded in-memory queue. A full queue gives a generic
+  temporary 503, and a restart can interrupt a queued request; users can request a new link after the cooldown.
 - **Google linking cannot be used to pre-hijack an account.** A Google identity is linked to an existing local account
   only when Google is authoritative for the verified mailbox, the local account is confirmed, and no different Google
   subject is already linked. A pending local registration is refused; the verification step checks the original password
   as well as the code. First-time sign-ins serialize by Google subject and normalized email to avoid duplicate accounts.
-- **Password reset revokes sessions.** Every refresh-token family for the account is revoked inside the same owner
-  lock, outstanding verification codes are consumed, and the reset token (ASP.NET Identity's data-protected token,
-  30-minute lifespan) is single-use. Reset delivery proves mailbox ownership, so the account is marked confirmed.
+- **Password reset revokes access and refresh sessions.** Every refresh-token family for the account is revoked inside
+  the same owner lock, outstanding verification codes are consumed, and the reset token (ASP.NET Identity's
+  data-protected token, 30-minute lifespan) is single-use via the changed security stamp. Reset delivery proves
+  mailbox ownership, so the account is marked confirmed.
 - **Fragments, not query strings.** The reset link puts `email` and `token` in the URL fragment, which browsers do not
   send to servers or proxies; the SPA reads and immediately strips it.
 - **Disabled accounts** are denied at every step: verification, resend, Google sign-in (including the linked-login
@@ -244,7 +268,7 @@ and an HTTPS frontend origin for reset links. Leaving the verification variable 
 3. Deploy the new API revision.
 4. In **Vercel → neurolearn-ai → Settings → Environment Variables**, set `VITE_GOOGLE_CLIENT_ID` for Production and
    keep `VITE_API_MODE=real` and `VITE_API_BASE_URL=https://neurolearn-api-production.up.railway.app`. Issue a new
-   frontend build after deployment approval. Automatic Vercel deployment is disabled for `feature/authentication`.
+   frontend build after deployment approval. Automatic Vercel deployment is disabled for `feature/email-production`.
 5. Re-enable registration. Repeat registration, verification, Google sign-in and password reset with a test mailbox you control.
 
 Wait for the owner's approval before merging or deploying. Do not paste credentials into chat or commit them.

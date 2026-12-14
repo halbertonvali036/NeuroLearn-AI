@@ -87,8 +87,12 @@ builder.Services.AddScoped<IAiOrchestrator, AiOrchestrator>();
 builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvider>();
 builder.Services.AddScoped<ITutorService, TutorService>();
 builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
-builder.Services.AddHttpClient("email");
+builder.Services.AddHttpClient("email")
+    .RedactLoggedHeaders(["Authorization"])
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IEmailSender, EmailDelivery>();
+builder.Services.AddSingleton<PasswordRecovery>();
+builder.Services.AddHostedService(services => services.GetRequiredService<PasswordRecovery>());
 builder.Services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(_ =>
     new ConfigurationManager<OpenIdConnectConfiguration>(
         "https://accounts.google.com/.well-known/openid-configuration",
@@ -145,6 +149,17 @@ builder.Services.AddOpenApi(options =>
     });
 });
 builder.Services.AddHealthChecks();
+var trustRailwayEdgeIp = builder.Configuration.GetValue<bool>("Auth:TrustRailwayEdgeClientIp");
+string AuthClientIp(HttpContext http)
+{
+    // Enable only when untrusted traffic reaches the API through Railway's public HTTP edge,
+    // which overwrites X-Real-IP. Private services and direct TCP traffic do not have this guarantee.
+    var address = http.Connection.RemoteIpAddress;
+    if (trustRailwayEdgeIp && http.Request.Headers.TryGetValue("X-Real-IP", out var value) && value.Count == 1 &&
+        System.Net.IPAddress.TryParse(value[0], out var edgeAddress))
+        address = edgeAddress;
+    return (address?.IsIPv4MappedToIPv6 == true ? address.MapToIPv4() : address)?.ToString() ?? "unknown";
+}
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -155,13 +170,14 @@ builder.Services.AddRateLimiter(options =>
         await Results.Problem(statusCode: 429, title: "Too many requests").ExecuteAsync(context.HttpContext);
     };
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-        RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ??
+            (http.Request.Path.StartsWithSegments("/api/v1/auth") ? AuthClientIp(http) : http.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
             _ => new() { PermitLimit = 180, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+    options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(AuthClientIp(http),
         _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    // Verification, resend and Google exchanges are cheaper than a password hash but are the endpoints most
-    // attractive to code-guessing; keep a tighter per-IP budget on top of the per-row attempt counter.
-    options.AddPolicy("verification", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+    options.AddPolicy("authEmail", http => RateLimitPartition.GetFixedWindowLimiter(AuthClientIp(http),
+        _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("verification", http => RateLimitPartition.GetFixedWindowLimiter(AuthClientIp(http),
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("uploads", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
