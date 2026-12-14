@@ -434,6 +434,78 @@ public sealed class AuthenticationTests
         Assert.NotNull(response.Headers.RetryAfter);
     }
 
+    [PostgresFact]
+    public async Task TrustedProxyHeaderPartitionsRateLimitsByForwardedClientIpNotTheProxyItself()
+    {
+        // Auth:TrustProxyClientIpHeader is read eagerly from builder.Configuration before the host is built
+        // (same as the connection string), so - unlike options bound lazily through IOptions<T> - it must be
+        // supplied as a process environment variable rather than through Factory()'s in-memory config overlay,
+        // which only takes effect after that eager read has already happened.
+        Environment.SetEnvironmentVariable("Auth__TrustProxyClientIpHeader", "X-Forwarded-For");
+        try
+        {
+            var mail = new CapturingEmailSender();
+            await using var factory = await Factory(new() { ["Email:AppBaseUrl"] = "https://app.example.test" }, mail);
+            using var client = Client(factory);
+
+            async Task<HttpStatusCode> ForgotPassword(string? forwardedFor)
+            {
+                using var message = Message("POST", "/auth/forgot-password", new { email = Email() });
+                if (forwardedFor is not null) message.Headers.Add("X-Forwarded-For", forwardedFor);
+                using var response = await client.SendAsync(message);
+                return response.StatusCode;
+            }
+
+            for (var request = 0; request < 10; request++)
+                Assert.Equal(HttpStatusCode.Accepted, await ForgotPassword("198.51.100.5"));
+            // Same forwarded client IP, 11th request: exhausted.
+            Assert.Equal(HttpStatusCode.TooManyRequests, await ForgotPassword("198.51.100.5"));
+            // A comma-separated hop chain still resolves to the first (client) address, so this hits the same bucket.
+            Assert.Equal(HttpStatusCode.TooManyRequests, await ForgotPassword("198.51.100.5, 10.0.0.1"));
+            // A different forwarded client IP behind the same proxy gets its own, unexhausted bucket.
+            Assert.Equal(HttpStatusCode.Accepted, await ForgotPassword("198.51.100.9"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("Auth__TrustProxyClientIpHeader", null);
+        }
+    }
+
+    [PostgresFact]
+    public async Task MigrationEndpointRequiresTheConfiguredTokenAndIsIdempotent()
+    {
+        await using var factory = await Factory(new() { ["Operations:MigrationToken"] = "test-only-migration-secret" });
+        using var client = Client(factory);
+
+        using var noHeader = await client.PostAsync("/ops/migrate", null);
+        Assert.Equal(HttpStatusCode.NotFound, noHeader.StatusCode);
+
+        using var wrongToken = new HttpRequestMessage(HttpMethod.Post, "/ops/migrate");
+        wrongToken.Headers.Add("X-Migration-Token", "not-the-secret");
+        using var wrongResponse = await client.SendAsync(wrongToken);
+        Assert.Equal(HttpStatusCode.NotFound, wrongResponse.StatusCode);
+
+        using var correctToken = new HttpRequestMessage(HttpMethod.Post, "/ops/migrate");
+        correctToken.Headers.Add("X-Migration-Token", "test-only-migration-secret");
+        using var okResponse = await client.SendAsync(correctToken);
+        Assert.Equal(HttpStatusCode.OK, okResponse.StatusCode);
+        // Factory() already migrated this database during setup, so a second call is a harmless no-op - the
+        // same idempotency guarantee the --migrate CLI flag relies on, now reachable without shell access.
+        var body = await okResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(body.GetProperty("applied").EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task MigrationEndpointIsDisabledEntirelyWithoutAConfiguredToken()
+    {
+        await using var factory = await Factory();
+        using var client = Client(factory);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/ops/migrate");
+        request.Headers.Add("X-Migration-Token", "anything");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     private static string Email() => $"{Guid.NewGuid():N}@example.test";
     private static string Code(string text) => Regex.Match(text, @"(?<!\d)(\d{6})(?!\d)").Groups[1].Value;
 

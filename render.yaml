@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: neurolearn-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: oregon
+    healthCheckPath: /health/ready
+    envVars:
+      # Secrets and deployment-specific values - fill these in via the Render dashboard, never here.
+      - key: ConnectionStrings__Main
+        sync: false
+      - key: Jwt__SigningKey
+        sync: false
+      - key: Cors__Origins__0
+        sync: false
+      - key: Google__ClientId
+        sync: false
+      - key: Email__Provider
+        sync: false
+      - key: Email__GmailClientId
+        sync: false
+      - key: Email__GmailClientSecret
+        sync: false
+      - key: Email__GmailRefreshToken
+        sync: false
+      - key: Email__FromAddress
+        sync: false
+      - key: Email__AppBaseUrl
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: Operations__MigrationToken
+        sync: false
+      # Fixed values for this host - see docs/HOSTING_MIGRATION.md for why each one is set this way.
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Auth__CrossSiteCookies
+        value: "true"
+      - key: Hosting__TlsTerminatedAtProxy
+        value: "true"
+      - key: Auth__TrustProxyClientIpHeader
+        value: X-Forwarded-For
+      - key: Email__FromName
+        value: NeuroLearn AI

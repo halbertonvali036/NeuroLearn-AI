@@ -149,15 +149,23 @@ builder.Services.AddOpenApi(options =>
     });
 });
 builder.Services.AddHealthChecks();
-var trustRailwayEdgeIp = builder.Configuration.GetValue<bool>("Auth:TrustRailwayEdgeClientIp");
+// Host-agnostic trusted-proxy client IP: enable only when untrusted traffic reaches the API through a known
+// reverse proxy/load balancer (Railway's edge sets X-Real-IP; Render's sets X-Forwarded-For) that overwrites
+// the configured header on every hop - set Auth:TrustProxyClientIpHeader to that exact header name for the
+// host you're deployed on. Private services and direct TCP traffic do not have this guarantee and must leave
+// this unset.
+var trustedProxyHeader = builder.Configuration["Auth:TrustProxyClientIpHeader"];
 string AuthClientIp(HttpContext http)
 {
-    // Enable only when untrusted traffic reaches the API through Railway's public HTTP edge,
-    // which overwrites X-Real-IP. Private services and direct TCP traffic do not have this guarantee.
     var address = http.Connection.RemoteIpAddress;
-    if (trustRailwayEdgeIp && http.Request.Headers.TryGetValue("X-Real-IP", out var value) && value.Count == 1 &&
-        System.Net.IPAddress.TryParse(value[0], out var edgeAddress))
-        address = edgeAddress;
+    if (!string.IsNullOrEmpty(trustedProxyHeader) && http.Request.Headers.TryGetValue(trustedProxyHeader, out var value) && value.Count > 0)
+    {
+        // X-Forwarded-For is a comma-separated hop chain (client, proxy1, proxy2, ...); the first entry is the
+        // original client as seen by the first trusted hop. X-Real-IP (Railway) is always a single address.
+        var candidate = value[0]?.Split(',')[0].Trim();
+        if (candidate is { Length: > 0 } && System.Net.IPAddress.TryParse(candidate, out var edgeAddress))
+            address = edgeAddress;
+    }
     return (address?.IsIPv4MappedToIPv6 == true ? address.MapToIPv4() : address)?.ToString() ?? "unknown";
 }
 builder.Services.AddRateLimiter(options =>
@@ -360,6 +368,27 @@ app.MapHealthChecks("/health/live");
 app.MapGet("/health/ready", async (LearningDb db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
         ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
+// Operator-only migration trigger for hosts with no shell/exec access (Render's free tier, unlike Railway's
+// `railway ssh`, offers neither). Gated by a shared secret the operator sets once (Operations__MigrationToken,
+// a random value never checked into source) and sends back in a header - never a query string, never logged -
+// so this stays an explicit, authenticated action rather than a silent automatic migration on every boot.
+// Disabled entirely (404, not 401/403, so an unconfigured deployment reveals nothing) unless that secret is set.
+// MigrateAsync() is idempotent, matching the --migrate CLI flag's own safety guarantee.
+var migrationToken = builder.Configuration["Operations:MigrationToken"];
+app.MapPost("/ops/migrate", async (HttpContext http, LearningDb db, ILogger<Program> logger, CancellationToken ct) =>
+{
+    if (string.IsNullOrEmpty(migrationToken) ||
+        !http.Request.Headers.TryGetValue("X-Migration-Token", out var provided) || provided.Count != 1 ||
+        provided[0] is not { Length: > 0 } candidate ||
+        candidate.Length != migrationToken.Length ||
+        !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(candidate), System.Text.Encoding.UTF8.GetBytes(migrationToken)))
+        return Results.NotFound();
+    var pending = (await db.Database.GetPendingMigrationsAsync(ct)).ToArray();
+    await db.Database.MigrateAsync(ct);
+    logger.LogInformation("Operator-triggered migration applied {Count} pending migration(s).", pending.Length);
+    return Results.Ok(new { applied = pending });
+});
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
