@@ -88,7 +88,7 @@ builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvid
 builder.Services.AddScoped<ITutorService, TutorService>();
 builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
 builder.Services.AddHttpClient("email")
-    .RedactLoggedHeaders(["Authorization"])
+    .RedactLoggedHeaders(["Authorization", "api-key", "Cookie"])
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IEmailSender, EmailDelivery>();
 builder.Services.AddSingleton<PasswordRecovery>();

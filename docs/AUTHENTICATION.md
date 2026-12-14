@@ -2,7 +2,7 @@
 
 The authentication upgrade adds four things to the original password-only flows: real Google Sign-In, a six-digit
 email verification step for new password accounts, a completed self-service password reset, and one free transactional
-email transport (SMTP or Resend) that both flows share. This document is the operator's runbook: what to configure,
+email transport (SMTP, Brevo, Gmail API or Resend) that both flows share. This document is the operator's runbook: what to configure,
 where to click, and what the security properties are.
 
 ## Flow overview
@@ -47,10 +47,13 @@ All settings are environment variables (`__` separates configuration sections). 
 | `Auth__Codes__MaxSendsPerHour` | `5` | Per-account hourly cap, tracked separately for verification and password reset. |
 | `Auth__TrustRailwayEdgeClientIp` | `false` | Set `true` only when untrusted auth traffic enters exclusively through Railway's public HTTP edge. The edge [overwrites `X-Real-IP`](https://station.railway.com/questions/title-x-real-ip-header-trust-and-spoo-a8007be6); direct TCP or untrusted private services can supply arbitrary headers. |
 | `Auth__KeyRingPath` | `/data/key-ring` in the API Docker image | Persistent, private ASP.NET Data Protection key storage. A volume mounted at `/data` lets links survive API restarts. Every replica that redeems tokens must share the same key ring. |
-| `Email__Provider` | `smtp` | `smtp` or `resend`. |
+| `Email__Provider` | `smtp` | `smtp`, `resend`, `gmail` or `brevo`. |
 | `Email__Host`, `Email__Port` | —, `587` | SMTP relay host and STARTTLS port. |
 | `Email__Username`, `Email__Password` | — | SMTP credentials. |
 | `Email__ResendApiKey` | — | Resend API key when `Email__Provider=resend`. |
+| `Email__GmailClientId`, `Email__GmailClientSecret` | — | OAuth **Web application** client from a Google Cloud project used only for the sending account. Never the Google Sign-In client. |
+| `Email__GmailRefreshToken` | — | Offline refresh token for the dedicated sender (`gmail.send` only). Sealed on Railway; never logged. |
+| `Email__BrevoApiKey` | — | Brevo transactional API key when `Email__Provider=brevo`; sent in the `api-key` header. |
 | `Email__FromAddress`, `Email__FromName` | —, `NeuroLearn AI` | Envelope sender. Must be a verified sender/domain at the provider. |
 | `Email__AppBaseUrl` | — | Public **HTTPS** frontend origin with no path or query, e.g. `https://neurolearn-ai-nine.vercel.app`. The reset link is built as `<origin>/auth/reset#...`. Required for password reset only. |
 | `Email__TimeoutSeconds` | `15` | Per-message delivery timeout (clamped 5–60). |
@@ -92,8 +95,8 @@ database in `ConnectionStrings__Main`. A local `railway run` does not make Railw
 | `VITE_GOOGLE_CLIENT_ID` | The same public client ID as `Google__ClientId`. Build-time value: changing it requires a redeploy on Vercel. When absent the Google button is hidden entirely. |
 | `VITE_API_MODE=real`, `VITE_API_BASE_URL` | Unchanged; required for the real auth flows. |
 
-`VITE_` variables are public by definition. **Never** put `Google__ClientSecret`, the SMTP password or the Resend key
-in a `VITE_` variable.
+`VITE_` variables are public by definition. **Never** put `Google__ClientSecret`, the SMTP password, the Brevo API key,
+the Gmail client secret/refresh token or the Resend key in a `VITE_` variable.
 
 ## Google Cloud console setup
 
@@ -129,10 +132,84 @@ that Google can currently vouch for. Users with other email addresses can regist
 
 ## Free email provider setup
 
-**For Railway, use Resend over HTTPS.** Railway [restricts outbound SMTP to Pro and above](https://station.railway.com/questions/request-to-allow-outbound-smtp-to-smtp-r-e737771f).
-Brevo and Gmail SMTP are alternatives for local development or a host that already allows outbound SMTP.
+**Railway blocks outbound SMTP on Free/Trial/Hobby**, so a Railway deployment needs an HTTPS transport:
+`brevo` (recommended, simplest), `gmail` (Gmail API with OAuth 2.0), or `resend` (needs a DNS-controlled domain
+to reach anyone other than the Resend account owner). SMTP remains available for local development or a host
+that allows outbound SMTP. `Email__Provider` selects exactly one; the transport is never mixed or auto-fallen back,
+and an unconfigured provider fails registration/resend/recovery with an explicit **503**.
 
-### Brevo — SMTP, 300 emails/day on the free plan
+### Brevo HTTPS API — 300 emails/day, no domain required
+
+Verified *sender address* is enough to send to any recipient; no custom domain, no DNS records, no card.
+
+1. Sign up at <https://www.brevo.com/> (free plan) and confirm your account email.
+2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: add the address you will send from (a mailbox you
+   control is fine, e.g. `neurolearn.mailer@gmail.com`) and click the confirmation link Brevo emails you.
+3. **SMTP & API → API Keys → Generate a new API key**: choose the **transactional** API key type. The value starts
+   with `xkeysib-`; store it only in Railway (Seal it), never in chat, Git or frontend variables.
+4. Set on the API service:
+   ```
+   Email__Provider=brevo
+   Email__BrevoApiKey=<sealed transactional API key>
+   Email__FromAddress=<verified sender address>
+   Email__FromName=NeuroLearn AI
+   Email__AppBaseUrl=https://neurolearn-ai-nine.vercel.app
+   ```
+   Requests go to `https://api.brevo.com/v3/smtp/email` with the key in the `api-key` header (never a query
+   string) and the header is redacted from the API's HTTP logs.
+5. Free plan limits: 300 emails/day. Beyond that Brevo returns **429** and the API reports the failure as a
+   delivery error; it never pretends delivery succeeded. Check **Transactional → Logs** in Brevo to confirm sends.
+
+### Gmail API — HTTPS + OAuth 2.0, ~500 recipients/day, no domain required
+
+The Gmail API sends as a dedicated Gmail account using a long-lived OAuth refresh token, and only the
+`gmail.send` scope. It is separate from Google Sign-In: use a **different Google Cloud project** so the Gmail
+scope never appears on the student sign-in consent screen, and never ask a user for their Gmail password.
+
+Setup, once, in the [Google Cloud Console](https://console.cloud.google.com/):
+
+1. Create (or pick) the dedicated sender mailbox, e.g. `neurolearn.mailer@gmail.com`. Enable 2-Step Verification;
+   if Google ever challenges the account, complete the challenge manually.
+2. Create a **new project** named `neurolearn-mailer` and switch to it.
+3. **APIs & Services → Library → Gmail API → Enable**.
+4. **APIs & Services → OAuth consent screen**: user type **External**, fill app name, user support email and
+   developer contact. Under **Data access / Scopes**, add exactly `https://www.googleapis.com/auth/gmail.send`
+   (a *sensitive* scope). While the app is in **Testing**, add the sender address under **Test users**.
+5. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application**. Add
+   `https://developers.google.com/oauthplayground` as an authorized redirect URI (used once, below). Copy the
+   **client ID** and **client secret**.
+6. Get the refresh token: open <https://developers.google.com/oauthplayground>, click the gear icon, tick
+   **Use your own OAuth credentials**, paste the client ID/secret, put
+   `https://www.googleapis.com/auth/gmail.send` in the **Input your own scopes** box, authorize with the sender
+   account, then **Exchange authorization code for tokens** and copy the **refresh token**. Sign out of the
+   playground afterwards.
+7. **Publish the app** (OAuth consent screen → **Publish app**). This is required: while the app stays in
+   Testing, Google expires refresh tokens after **7 days**, so verification mail would silently stop working
+   weekly. Published-but-unverified apps show a warning during consent and have a 100-new-user cap, which is
+   irrelevant for a single controlled sender account. Full verification (which needs a verified owned domain)
+   is not required for this flow.
+8. Set on the API service:
+   ```
+   Email__Provider=gmail
+   Email__GmailClientId=<client id>.apps.googleusercontent.com
+   Email__GmailClientSecret=<sealed client secret>
+   Email__GmailRefreshToken=<sealed refresh token>
+   Email__FromAddress=neurolearn.mailer@gmail.com
+   Email__FromName=NeuroLearn AI
+   Email__AppBaseUrl=https://neurolearn-ai-nine.vercel.app
+   ```
+   The API refreshes and caches the access token in memory (`https://oauth2.googleapis.com/token`), retries once
+   on **401** after a forced refresh, and reports **403/429** quota or scope failures as delivery errors. If the
+   sender password changes, 2-Step Verification is reset, or the token is revoked, Google returns
+   `invalid_grant`; the API logs a single redacted warning and recovery email fails with an explicit error until
+   you repeat step 6 and replace `Email__GmailRefreshToken`.
+
+Known limits and caveats: the free Gmail quota is roughly **500 recipients/day** for a personal account and is
+not a contractual guarantee; automated mail can be throttled or flagged, and Google may suspend the sender
+account. The `From` address is always the Gmail mailbox itself. For cohort-scale or long-lived delivery,
+`brevo` or a domain-verified provider is the safer choice.
+
+### Brevo SMTP — for local development on hosts that allow outbound SMTP
 
 Brevo's free plan is enough for verification codes and reset links at demo scale, needs no card, and works through the
 existing SMTP transport.
@@ -167,7 +244,7 @@ automated mail. Acceptable for a hackathon demo, not for a real student cohort.
    `Email__Password=<16-character app password>`, `Email__FromAddress=<gmail address>`. Keep the app password out of
    chat, screenshots and Git; revoke it if it is ever exposed.
 
-### Resend — recommended for Railway, 100/day and 3,000/month on the free plan
+### Resend — HTTPS, 100/day and 3,000/month on the free plan, requires a verified domain
 
 1. Sign up at <https://resend.com/> and stay on the [free plan](https://resend.com/docs/knowledge-base/account-quotas-and-limits).
 2. Open [**Domains → Add Domain**](https://resend.com/domains). Choose a subdomain of a team-owned domain, such as
@@ -236,13 +313,18 @@ and its configured expiry; the reset message contains the one-time link. Neither
 
 `ASPNETCORE_ENVIRONMENT=Development` (and `Testing`) default `Auth__RequireEmailVerification` to `false`, so local
 sign-in stays instant and the demo/real Playwright suites keep working without a mail server. To exercise the full
-flow locally, set `Auth__RequireEmailVerification=true` plus a real SMTP/Resend configuration, or rely on the
-integration tests, which replace only `IEmailSender` and `IGoogleIdentityValidator` with scripted doubles.
+flow locally, set `Auth__RequireEmailVerification=true` plus a real SMTP/Brevo/Gmail/Resend configuration, or rely on
+the integration tests, which replace only `IEmailSender` and `IGoogleIdentityValidator` with scripted doubles. The
+provider transports themselves are covered by `EmailProviderTests`, which script the OAuth/API endpoints and assert
+token caching and refresh, `401` retry, UTF-8 MIME construction, Brevo's payload shape and redacted error reporting.
 
 ```sh
 # backend: authentication lifecycle, Google linking, reset revocation, unconfigured 503s
 NEUROLEARN_TEST_POSTGRES='Host=127.0.0.1;Port=55433;Database=neurolearn_test;Username=neurolearn' \
   dotnet test NeuroLearn.sln -c Release --filter "FullyQualifiedName~AuthenticationTests"
+
+# backend: email transports (no Postgres, no network: the provider endpoints are scripted)
+dotnet test NeuroLearn.sln -c Release --filter "FullyQualifiedName~EmailProviderTests"
 
 # frontend
 npm run typecheck && npm run lint && npm run build && npm test
@@ -258,7 +340,8 @@ invalidates both old passwords and all prior refresh cookies.
 First verify Google sign-in and live mail delivery locally or in staging, with `Auth__RequireEmailVerification=true`
 and an HTTPS frontend origin for reset links. Leaving the verification variable unset enables it in Production.
 
-1. In **Railway → neurolearn-api → Variables**, stage `Google__ClientId` and the `Email__*` variables above. Keep
+1. In **Railway → neurolearn-api → Variables**, stage `Google__ClientId` and the `Email__*` variables for exactly one
+   provider (`brevo`, `gmail` or `resend`). Keep
    `Cors__Origins__0=https://neurolearn-ai-nine.vercel.app`, `Hosting__TlsTerminatedAtProxy=true` and
    `Auth__CrossSiteCookies=true` for the current cross-site deployment. Persist `Auth__KeyRingPath` on a private volume
    shared by the API instances that redeem password-reset tokens. Do not apply staged changes before release approval.

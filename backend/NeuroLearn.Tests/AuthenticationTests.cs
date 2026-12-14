@@ -77,7 +77,7 @@ public sealed class AuthenticationTests
         var sender = new EmailDelivery(Options.Create(new EmailOptions
         {
             Provider = "resend", ResendApiKey = key, FromAddress = "no-reply@mail.example.test"
-        }), new EmailClientFactory(http), NullLogger<EmailDelivery>.Instance);
+        }), new EmailClientFactory(http), NullLogger<EmailDelivery>.Instance, TimeProvider.System);
 
         Assert.True(sender.IsConfigured);
         if (status == HttpStatusCode.OK) await sender.SendAsync(message, CancellationToken.None);
