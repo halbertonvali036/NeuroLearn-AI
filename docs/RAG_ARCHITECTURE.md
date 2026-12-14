@@ -1,16 +1,18 @@
 # RAG Architecture
 
-## Why there's no pgvector here
+## pgvector: runtime-detected, not assumed
 
-The spec's preference order is "pgvector if the environment supports it, otherwise a clearly identified PostgreSQL full-text fallback." Verified directly: `CREATE EXTENSION vector` fails on this environment's PostgreSQL 17 install (`docs/TECHNICAL_AUDIT.md`) — no prebuilt Windows binary is readily available, and building it from source requires a full Visual Studio C++ toolchain, which isn't a reasonable ask this close to a hackathon deadline. This is a dev-environment limitation, not an architectural dead end: a Linux deployment target (Railway, Neon, Supabase) typically has pgvector available as a one-line `CREATE EXTENSION`. The retrieval implementation is isolated behind `IDocumentContextProvider`, so swapping in pgvector later (an `ORDER BY embedding <=> query` index scan instead of in-app cosine similarity) is a contained change — nothing above this layer needs to know.
+The spec's preference order is "pgvector if the environment supports it, otherwise a clearly identified PostgreSQL full-text fallback." Earlier in the project, local dev Postgres couldn't run `CREATE EXTENSION vector` (no prebuilt Windows binary, full VS C++ toolchain needed to build from source), so the fallback was built first and documented as the only path (see `docs/TECHNICAL_AUDIT.md`, a Stage-A snapshot — it reflects that point in time, not current behavior).
+
+That has since changed: `PgvectorSupport.IsAvailableAsync` checks `pg_extension` on the **actual connected database** at runtime (cached per connection string, never assumed from config or environment), and `HybridDocumentContextProvider` uses a real indexed ANN query (`ORDER BY "EmbeddingVector" <=> query`, backed by the HNSW index added in the `AddPgvectorEmbeddingColumn` migration) whenever pgvector is present — which includes the production Railway Postgres. Nothing above `IDocumentContextProvider` needs to know which path ran.
 
 ## What's actually implemented: a genuine hybrid
 
-Rather than faking semantic search, embeddings are real and stored — just ranked in application code instead of inside a vector index:
+Rather than faking semantic search, embeddings are real and stored, and ranked either by a real pgvector ANN index or in application code, chosen per-connection at runtime:
 
-1. **Embeddings**: Postgres native array columns (`real[]` via Npgsql), no extension required. Each `DocumentChunk` gets a nullable `Embedding` (`gemini-embedding-001`) plus the `EmbeddingModel` name that produced it — so a future embedding-model change doesn't silently compare incompatible vector spaces; chunks from a stale model are treated as unembedded until re-embedded.
+1. **Embeddings**: Postgres native array columns (`real[]` via Npgsql) are always populated, plus a dedicated pgvector `EmbeddingVector` column (HNSW-indexed) kept in sync wherever the extension is available. Each `DocumentChunk` gets a nullable embedding (`gemini-embedding-001`) plus the `EmbeddingModel` name that produced it — so a future embedding-model change doesn't silently compare incompatible vector spaces; chunks from a stale model are treated as unembedded until re-embedded.
 2. **Full-text fallback**: a generated `tsvector` column on `DocumentChunk.Text` using Postgres's `'simple'` configuration (not `'english'`) — deliberately language-agnostic (no stemming) because the app is trilingual (en/az/tr) and Postgres ships no built-in Azerbaijani text-search config. Backed by a GIN index.
-3. **Combined ranking**: for a given query, cosine similarity is computed in-memory against whichever chunks of the target document already have a current-model embedding (bounded per-document chunk count — cheap at this scale), full-text `ts_rank` covers every chunk (embedded or not), and the two signals are combined with a simple normalized weighted sum — not a trained reranker. When no provider is configured, or an embedding call fails, retrieval degrades to full-text-only rather than breaking the tutor turn.
+3. **Combined ranking**: for a given query, the semantic signal is a real pgvector ANN query where available, falling back per-chunk to in-memory cosine similarity only where pgvector coverage is missing (bounded per-document chunk count — cheap at this scale); full-text `ts_rank` covers every chunk (embedded or not); the two signals are combined with a simple normalized weighted sum — not a trained reranker. When no provider is configured, or an embedding call fails, retrieval degrades to full-text-only rather than breaking the tutor turn.
 
 ## Processing pipeline
 
@@ -39,4 +41,4 @@ The tutor distinguishes document-grounded answers from general knowledge by cons
 
 - Ranking is a simple weighted combination, not a trained or extensively tuned reranker — reasonable for a hackathon demo, a documented simplification rather than an oversight.
 - Cosine similarity runs in application code, bounded by per-document chunk count (hundreds at most, given the 5MB/120-page document caps) — this would not scale to a corpus-wide semantic search across thousands of documents; that's explicitly out of scope (retrieval is always scoped to one student-selected document, never cross-document).
-- No OCR — scanned PDFs fail extraction with an explicit `UnsupportedDocument` status before ever reaching chunking or embedding.
+- OCR is implemented (Tesseract + pdftoppm, `eng+tur+aze`, bounded by a page cap and timeout — see `DocumentTextExtractor.ExtractPdfAsync`, deployed via `backend/Dockerfile`); a scanned PDF is OCR'd rather than rejected. Extraction only fails explicitly (`UnsupportedDocument`) when OCR itself is disabled, unavailable, or exceeds its page/time bounds.

@@ -139,6 +139,10 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
     IEnumerable<IAiProvider> providers, IEmailSender emailSender, IOptions<FileOptions> fileOptions,
     IHostEnvironment environment, IConfiguration configuration)
 {
+    // Fixed advisory-lock key (not per-owner) because the invariant it protects - "at least one SuperAdmin exists" -
+    // spans every account that holds the role, not just the one being mutated in the current request.
+    private const string SuperAdminGuardKey = "admin.superadmin-guard";
+
     private DateTimeOffset Now => clock.GetUtcNow();
 
     private static int ClampLimit(int limit) => Math.Clamp(limit, 1, 100);
@@ -639,6 +643,10 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         if (desired.Any(r => !AdminRoleNames.All.Contains(r, StringComparer.Ordinal)))
             throw RequestProblem.Invalid("One or more roles are not recognized.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serializes against every other path that can drop the last SuperAdmin (SetStatusAsync, DeleteUserAsync):
+        // the "others > 0" check below reads committed state, so without a shared lock two concurrent requests
+        // against two different SuperAdmin accounts could each see "one other" and both proceed, leaving zero.
+        await db.LockTransaction(SuperAdminGuardKey, ct);
         var target = await users.FindByIdAsync(targetId.ToString()) ?? throw RequestProblem.Missing();
         var current = await users.GetRolesAsync(target);
         if (!actor.IsSuperAdmin && (current.Concat(desired).Any(AdminRoleNames.IsAdminLevel)))
@@ -670,6 +678,7 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
     {
         if (targetId == actor.Id) throw RequestProblem.Invalid("You cannot change the status of your own account.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (suspended) await db.LockTransaction(SuperAdminGuardKey, ct);
         var target = await users.FindByIdAsync(targetId.ToString()) ?? throw RequestProblem.Missing();
         var targetRoles = await users.GetRolesAsync(target);
         if (targetRoles.Any(AdminRoleNames.IsAdminLevel) && !actor.IsSuperAdmin)
@@ -715,6 +724,7 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         if (!actor.IsSuperAdmin) throw new RequestProblem(403, "Only a SuperAdmin can delete an account");
         if (targetId == actor.Id) throw RequestProblem.Invalid("You cannot delete your own account.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockTransaction(SuperAdminGuardKey, ct);
         var target = await users.FindByIdAsync(targetId.ToString()) ?? throw RequestProblem.Missing();
         var targetRoles = await users.GetRolesAsync(target);
         if (targetRoles.Contains(AdminRoleNames.SuperAdmin)) await EnsureNotLastSuperAdminAsync(targetId, ct);
