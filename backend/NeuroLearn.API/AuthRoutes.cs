@@ -36,9 +36,9 @@ public static class AuthRoutes
         {
             var result = await service.Register(input, ct);
             return result.Session is null
-                ? Results.Accepted(value: new VerificationPendingDto(true, result.Email))
+                ? Results.Accepted(value: new VerificationPendingDto(true, result.Email, service.ResendCooldownSeconds))
                 : Send(http, settings, result.Session, StatusCodes.Status201Created);
-        });
+        }).RequireRateLimiting("authEmail");
         posting.MapPost("/login", async (LoginRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
             Send(http, settings, await service.Login(input, ct)));
         posting.MapPost("/verify-email", async (VerifyEmailRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
@@ -46,8 +46,12 @@ public static class AuthRoutes
         posting.MapPost("/resend-verification", async (ForgotRequest input, Sessions service, CancellationToken ct) =>
         {
             await service.ResendVerification(input.Email, ct);
-            return Results.Accepted(value: new { message = "If the account needs verification, a new code is on its way." });
-        }).RequireRateLimiting("verification");
+            return Results.Accepted(value: new
+            {
+                message = "If the account needs verification, check your email for a code.",
+                resendCooldownSeconds = service.ResendCooldownSeconds
+            });
+        }).RequireRateLimiting("authEmail");
         posting.MapPost("/google", async (GoogleSignInRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
             Send(http, settings, await service.GoogleSignIn(input.Credential, ct))).RequireRateLimiting("verification");
         posting.MapPost("/refresh", async (Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
@@ -81,16 +85,16 @@ public static class AuthRoutes
             await service.RevokeOtherSessions(http.User.Owner(), http.User.Family(), ct);
             return new SessionsSummaryDto(await service.ActiveSessionCount(http.User.Owner(), ct));
         }).RequireAuthorization();
-        posting.MapPost("/forgot-password", async (ForgotRequest input, Sessions service, CancellationToken ct) =>
+        posting.MapPost("/forgot-password", (ForgotRequest input, PasswordRecovery recovery) =>
         {
-            await service.Forgot(input.Email, ct);
+            recovery.Request(input.Email);
             return Results.Accepted(value: new { message = "If the account is eligible, follow the password reset instructions." });
-        });
+        }).RequireRateLimiting("authEmail");
         posting.MapPost("/reset-password", async (ResetRequest input, Sessions service, HttpContext http, SessionCookies settings, CancellationToken ct) =>
         {
             await service.Reset(input, ct);
             return Remove(http, settings);
-        });
+        }).RequireRateLimiting("verification");
         group.MapGet("/me", async (HttpContext http, UserManager<User> users, Sessions service, CancellationToken ct) =>
         {
             var user = await users.FindByIdAsync(http.User.Owner().ToString()) ?? throw new RequestProblem(401, "Invalid session");

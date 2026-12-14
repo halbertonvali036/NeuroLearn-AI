@@ -61,7 +61,7 @@ public enum EmailCodePurpose
 }
 
 /// <summary>
-/// One active, hashed authentication code per owner and purpose. The plaintext six-digit code is never stored:
+/// One hashed verification code per owner, plus a separate send-pacing row for password reset. The plaintext code is never stored:
 /// only a keyed hash plus the per-code salt, so a database read cannot reveal a usable code. Resend pacing and
 /// brute-force attempt counters live on the same row so both are enforced atomically under the owner lock.
 /// </summary>

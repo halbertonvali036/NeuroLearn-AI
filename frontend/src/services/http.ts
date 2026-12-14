@@ -48,7 +48,7 @@ export type TutorTurnInput = { message: string; conversationId: string; conceptI
 // citations/followUps are present only on the one trailing frame emitted after the visible text stream ends
 // (deltaText empty on that frame) - resolved by a parallel non-streaming call on the backend, see TutorService.
 export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number; citations?: TutorCitationDto[]; followUps?: string[] }
-export type VerificationPending = { verificationRequired: true; email: string }
+export type VerificationPending = { verificationRequired: true; email: string; resendCooldownSeconds?: number }
 
 let token: Token | undefined
 let refreshing: Promise<Token> | undefined
@@ -127,7 +127,7 @@ export const http = {
   login: (email: string, password: string) => authenticate('/auth/login', { email, password }),
   google: (credential: string) => authenticate('/auth/google', { credential }),
   verifyEmail: (email: string, code: string, password: string) => authenticate('/auth/verify-email', { email, code, password }),
-  resendVerification: (email: string) => request<{ message: string }>('/auth/resend-verification', 'POST', { email }, true),
+  resendVerification: (email: string) => request<{ message: string; resendCooldownSeconds?: number }>('/auth/resend-verification', 'POST', { email }, true),
   async register(email: string, password: string, name: string, language = 'en'): Promise<Account | VerificationPending> {
     if (refreshing) await refreshing.catch(() => undefined)
     sessionVersion += 1

@@ -146,6 +146,59 @@ test('pending registration shows the code form and verifies without exposing the
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
 })
 
+test('an unverified login can request a new code and shows the server cooldown', async ({ page }) => {
+  const email = `${randomUUID()}@example.test`
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+    status: 403, json: { code: 'email_verification_required' },
+  }))
+  await page.route('**/api/v1/auth/resend-verification', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ email })
+    await route.fulfill({
+      status: 202,
+      json: { message: 'If the account needs verification, check your email for a code.', resendCooldownSeconds: 40 },
+    })
+  })
+  await page.goto('/auth/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(`Browser-${randomUUID()}`)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible()
+  await page.getByLabel('Verification code').fill('001234')
+  await page.getByRole('button', { name: 'Resend code', exact: true }).click()
+  await expect(page.locator('.auth-form [role="status"]')).toContainText('check your email for a code')
+  await expect(page.getByRole('button', { name: /^Resend code in (40|3\d)s/ })).toBeDisabled()
+  await expect(page.getByLabel('Verification code')).toBeEmpty()
+})
+
+test('password recovery handles an incomplete link and shows success after reset', async ({ page }) => {
+  const email = `${randomUUID()}@example.test`
+  const password = `Browser-${randomUUID()}`
+  const token = 'fixture-reset-token'
+  await page.route('**/api/v1/auth/forgot-password', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ email })
+    await route.fulfill({ status: 202, json: { message: 'If the account is eligible, follow the password reset instructions.' } })
+  })
+  await page.route('**/api/v1/auth/reset-password', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ email, password, token })
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto('/auth/reset')
+  await expect(page.getByRole('alert')).toContainText('This reset link is incomplete.')
+  await expect(page.getByRole('button', { name: 'Set new password' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Request a new reset link' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Request reset' }).click()
+  await expect(page.locator('.auth-form [role="status"]')).toContainText('If the account is eligible')
+  await page.goto(`/auth/reset#email=${encodeURIComponent(email)}&token=${token}`)
+  await expect(page.getByLabel('Email')).toHaveValue(email)
+  await expect(page.getByLabel('Email')).not.toBeEditable()
+  await expect(page).toHaveURL(/\/auth\/reset$/)
+  await page.getByLabel('New password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Set new password' }).click()
+  await expect(page).toHaveURL(/\/auth\/login$/)
+  await expect(page.locator('.auth-form [role="status"]')).toContainText('Password updated.')
+})
+
 test('mascot motion stops outside the viewport and while the tab is hidden', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/auth/login')

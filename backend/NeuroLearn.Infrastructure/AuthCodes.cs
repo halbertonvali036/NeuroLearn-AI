@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using NeuroLearn.Application;
 
 namespace NeuroLearn.Infrastructure;
 
@@ -29,29 +28,42 @@ public sealed class AuthCodes(LearningDb db, AuthCodeKey key, IOptions<AuthCodeO
     private AuthCodeOptions Options => options.Value;
     private DateTimeOffset Now => clock.GetUtcNow();
 
-    public async Task<IssuedCode?> IssueAsync(Guid owner, EmailCodePurpose purpose, bool enforceCooldown, CancellationToken ct)
+    public int LifetimeMinutes => Math.Clamp(Options.LifetimeMinutes, 1, 60);
+    public int ResendCooldownSeconds => Math.Max(1, Options.ResendCooldownSeconds);
+
+    public async Task<string?> IssueVerificationAsync(Guid owner, CancellationToken ct)
+    {
+        var row = await ReserveSendAsync(owner, EmailCodePurpose.VerifyEmail, ct);
+        if (row is null) return null;
+
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        row.Salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        row.Hash = Hash(row.Salt, row.Purpose, code);
+        row.ExpiresAt = Now.AddMinutes(LifetimeMinutes);
+        row.Attempts = 0;
+        row.ConsumedAt = null;
+        return code;
+    }
+
+    // Password reset uses Identity tokens; its row records only per-account send pacing, never the token.
+    public async Task<bool> ReservePasswordResetAsync(Guid owner, CancellationToken ct) =>
+        await ReserveSendAsync(owner, EmailCodePurpose.ResetPassword, ct) is not null;
+
+    private async Task<EmailCode?> ReserveSendAsync(Guid owner, EmailCodePurpose purpose, CancellationToken ct)
     {
         var now = Now;
         var row = await db.EmailCodes.SingleOrDefaultAsync(c => c.OwnerId == owner && c.Purpose == purpose, ct);
-        if (row?.LastSentAt is { } last && last + TimeSpan.FromSeconds(Math.Max(1, Options.ResendCooldownSeconds)) > now)
-            return enforceCooldown ? null : throw new RequestProblem(429, "Please wait before requesting another code",
-                "A code was sent recently. Try again in a minute.");
+        if (row?.LastSentAt is { } last && last + TimeSpan.FromSeconds(ResendCooldownSeconds) > now)
+            return null;
         if (row is not null && row.SendCount >= Math.Max(1, Options.MaxSendsPerHour) &&
             row.SendWindowStartedAt is { } window && window + TimeSpan.FromHours(1) > now)
             return null;
 
-        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         if (row is null)
         {
-            row = new EmailCode { OwnerId = owner, Purpose = purpose };
+            row = new EmailCode { OwnerId = owner, Purpose = purpose, ExpiresAt = now };
             db.EmailCodes.Add(row);
         }
-        row.Salt = salt;
-        row.Hash = Hash(salt, purpose, code);
-        row.ExpiresAt = now.AddMinutes(Math.Clamp(Options.LifetimeMinutes, 1, 60));
-        row.Attempts = 0;
-        row.ConsumedAt = null;
         row.LastSentAt = now;
         if (row.SendWindowStartedAt is null || row.SendWindowStartedAt + TimeSpan.FromHours(1) <= now)
         {
@@ -59,7 +71,7 @@ public sealed class AuthCodes(LearningDb db, AuthCodeKey key, IOptions<AuthCodeO
             row.SendCount = 0;
         }
         row.SendCount++;
-        return new IssuedCode(code, row);
+        return row;
     }
 
     /// <summary>Checks a code and updates the row. The caller must save the unit of work even when this returns
@@ -85,5 +97,3 @@ public sealed class AuthCodes(LearningDb db, AuthCodeKey key, IOptions<AuthCodeO
     private string Hash(string salt, EmailCodePurpose purpose, string code) =>
         Convert.ToHexString(HMACSHA256.HashData(key.Value, Encoding.UTF8.GetBytes($"{purpose}:{salt}:{code}")));
 }
-
-public sealed record IssuedCode(string Code, EmailCode Row);
