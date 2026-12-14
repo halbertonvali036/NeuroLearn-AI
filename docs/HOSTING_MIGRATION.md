@@ -6,6 +6,14 @@ This doc is split into what's already done (code changes, verified by full regre
 
 ---
 
+## Session checkpoint (stopped here by explicit request - paused for the night, resume tomorrow)
+
+**Everything below "Part A" is done, committed, and pushed to `main` (`c6fabd7` at checkpoint time).** No Render or Neon account exists yet, nothing has been deployed anywhere, and no further code changes or deployments were made after this checkpoint. The isolated worktree/branch (`integration/hosting-migration`, also pushed) can be discarded or kept - `main` already has everything from it.
+
+**Resume here tomorrow by starting at Part B** - it's entirely manual account creation on your side (Neon, then Render), using the exact steps and env var checklist below. Nothing requires me to re-derive context: this file plus `docs/FINAL_SYSTEM_AUDIT.md` (production-outage root cause and the one backend fix from that audit) are the complete state. Local disposable test infrastructure used this session (a scratch Postgres cluster, a locally-run API instance for debugging) was stopped and left no running processes.
+
+---
+
 ## Part A - Already done (code + branch work)
 
 ### A1. Branch integration
