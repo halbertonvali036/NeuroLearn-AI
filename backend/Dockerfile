@@ -11,14 +11,14 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-tur tesseract-ocr-aze poppler-utils \
     && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /data/private-uploads /data/key-ring && chown -R "$APP_UID" /data
 COPY --from=build /publish .
 # Workstation GC (not Server GC's per-core heap) plus a 300MiB hard heap cap keep the managed heap well under
 # Render Free's 512MB container limit for a low-traffic single-instance API, leaving headroom for Kestrel/Npgsql
 # native buffers and the separate OCR child processes (tesseract/pdftoppm run outside the .NET heap entirely) -
-# a controlled, early GC pass instead of the whole container being OOM-killed at the 512MB boundary.
-ENV Files__Root=/data/private-uploads Auth__KeyRingPath=/data/key-ring \
-    DOTNET_gcServer=0 DOTNET_GCHeapHardLimit=0x12C00000
+# a controlled, early GC pass instead of the whole container being OOM-killed at the 512MB boundary. No volume
+# or /data directory is needed anymore: uploaded documents and Data Protection keys both persist in Postgres
+# (FileBlobs / DataProtectionKeys tables), not the container's ephemeral filesystem - see docs/HOSTING_MIGRATION.md.
+ENV DOTNET_gcServer=0 DOTNET_GCHeapHardLimit=0x12C00000
 # Hosts that assign a port dynamically (Render sets $PORT; Railway and most others also honor it) are handled by
 # falling back to 8080 - already EXPOSEd and documented - everywhere $PORT is unset.
 EXPOSE 8080

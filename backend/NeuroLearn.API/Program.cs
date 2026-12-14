@@ -52,15 +52,15 @@ builder.Services.AddIdentityCore<User>(options =>
 })
     .AddRoles<IdentityRole<Guid>>().AddEntityFrameworkStores<LearningDb>().AddSignInManager().AddDefaultTokenProviders();
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMinutes(30));
-var protection = builder.Services.AddDataProtection().SetApplicationName("NeuroLearn.API");
-if (builder.Configuration["Auth:KeyRingPath"] is { Length: > 0 } path)
-    protection.PersistKeysToFileSystem(new DirectoryInfo(path));
+// Keys persist in Postgres (not the local filesystem) so they - and the cookies/tokens they protect - survive
+// restarts and redeploys on hosts with no persistent disk (Render's free tier). Every replica shares the same
+// LearningDb, so this also removes the old "every replica needs the same mounted key-ring volume" constraint.
+builder.Services.AddDataProtection().SetApplicationName("NeuroLearn.API").PersistKeysToDbContext<LearningDb>();
 builder.Services.AddAccessTokens(builder.Configuration);
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("classroomTeacher", policy => policy.RequireRole("Teacher"))
     .AddPolicy("admin", policy => policy.RequireRole("Administrator", "SuperAdmin"))
     .AddPolicy("superAdmin", policy => policy.RequireRole("SuperAdmin"));
-builder.Services.Configure<NeuroLearn.Infrastructure.FileOptions>(builder.Configuration.GetSection("Files"));
 builder.Services.Configure<OcrOptions>(builder.Configuration.GetSection("Documents:Ocr"));
 builder.Services.AddOptions<AuthOptions>().Bind(builder.Configuration.GetSection("Auth"))
     .PostConfigure<IConfiguration>((options, configuration) =>
@@ -86,7 +86,7 @@ builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<OpenRouterProv
 builder.Services.AddScoped<IAiOrchestrator, AiOrchestrator>();
 builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvider>();
 builder.Services.AddScoped<ITutorService, TutorService>();
-builder.Services.AddSingleton<IPrivateFiles, PrivateFiles>();
+builder.Services.AddScoped<IPrivateFiles, DatabasePrivateFiles>();
 builder.Services.AddHttpClient("email")
     .RedactLoggedHeaders(["Authorization", "api-key", "Cookie"])
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

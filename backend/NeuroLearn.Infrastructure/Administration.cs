@@ -136,7 +136,7 @@ public sealed class PlatformSettings(LearningDb db)
 }
 
 public sealed class AdminService(LearningDb db, UserManager<User> users, TimeProvider clock, IPrivateFiles files,
-    IEnumerable<IAiProvider> providers, IEmailSender emailSender, IOptions<FileOptions> fileOptions,
+    IEnumerable<IAiProvider> providers, IEmailSender emailSender,
     IHostEnvironment environment, IConfiguration configuration)
 {
     // Fixed advisory-lock key (not per-owner) because the invariant it protects - "at least one SuperAdmin exists" -
@@ -391,19 +391,17 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
                 ? $"{configured.Length} of {providerRows.Length} provider(s) configured: {string.Join(", ", configured.Select(x => x.p.Name))}."
                 : "No AI provider credential is configured; AI features return 503."));
 
-        var storageRoot = Path.GetFullPath(fileOptions.Value.Root);
         string storageStatus;
         try
         {
-            Directory.CreateDirectory(storageRoot);
-            var probe = Path.Combine(storageRoot, $".health-{Guid.NewGuid():N}");
-            await File.WriteAllTextAsync(probe, "ok", ct);
-            File.Delete(probe);
+            var probe = Guid.NewGuid();
+            await using (var data = new MemoryStream("ok"u8.ToArray())) await files.StoreAsync(probe, data, ct);
+            await files.DeleteAsync(probe, ct);
             storageStatus = "ok";
         }
         catch (Exception) { storageStatus = "error"; }
         checks.Add(new("Private storage", storageStatus, storageStatus == "ok"
-            ? "Private upload directory is writable." : "Private upload directory is not writable."));
+            ? "Document storage is writable." : "Document storage is not writable."));
 
         checks.Add(new("Transactional email", emailSender.IsConfigured ? "ok" : "warning",
             emailSender.IsConfigured ? "Verification and password-reset email delivery is configured." : "Email delivery is not configured; verification and reset requests return 503."));
@@ -738,7 +736,7 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         await transaction.CommitAsync(ct);
         foreach (var key in storageKeys)
         {
-            if (Guid.TryParse(key, out var fileId)) files.Delete(fileId);
+            if (Guid.TryParse(key, out var fileId)) await files.DeleteAsync(fileId, ct);
         }
     }
 

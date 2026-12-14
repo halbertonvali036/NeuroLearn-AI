@@ -1,44 +1,36 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using NeuroLearn.Application;
+using NeuroLearn.Domain;
 
 namespace NeuroLearn.Infrastructure;
 
-public sealed class FileOptions
+/// <summary>
+/// Stores uploaded document bytes in Postgres (<see cref="FileBlob"/>) rather than the local filesystem, so
+/// uploads survive container restarts/redeploys on hosts with no persistent disk (Render's free tier). Bounded
+/// by the existing per-file/per-user upload quotas enforced in <see cref="Documents"/>, so this never grows
+/// unbounded. Scoped (not singleton) because it depends on the per-request <see cref="LearningDb"/>.
+/// </summary>
+public sealed class DatabasePrivateFiles(LearningDb db) : IPrivateFiles
 {
-    public string Root { get; set; } = "private-uploads";
-}
-
-public sealed class PrivateFiles(IOptions<FileOptions> options, ILogger<PrivateFiles> logger) : IPrivateFiles
-{
-    private readonly string root = Path.GetFullPath(options.Value.Root);
-
     public async Task StoreAsync(Guid key, Stream data, CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(root);
-        var temporary = Path.Combine(root, $"{key:N}.part");
-        try
-        {
-            await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptionsForWrite))
-                await data.CopyToAsync(file, cancellationToken);
-            File.Move(temporary, PathFor(key));
-        }
-        catch
-        {
-            File.Delete(temporary);
-            throw;
-        }
+        await using var buffer = new MemoryStream();
+        await data.CopyToAsync(buffer, cancellationToken);
+        db.FileBlobs.Add(new FileBlob { Id = key, Data = buffer.ToArray() });
+        await db.SaveChangesAsync(cancellationToken);
     }
 
-    public Stream Open(Guid key) => new FileStream(PathFor(key), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-        64 * 1024, System.IO.FileOptions.Asynchronous | System.IO.FileOptions.SequentialScan);
-
-    public void Delete(Guid key)
+    public async Task<Stream> OpenAsync(Guid key, CancellationToken cancellationToken)
     {
-        try { File.Delete(PathFor(key)); }
-        catch (IOException) { logger.LogWarning("Private file deletion failed and requires storage cleanup."); throw; }
+        var blob = await db.FileBlobs.FindAsync([key], cancellationToken) ??
+            throw new FileNotFoundException("No stored file matches the requested key.");
+        return new MemoryStream(blob.Data, writable: false);
     }
 
-    private const System.IO.FileOptions FileOptionsForWrite = System.IO.FileOptions.Asynchronous | System.IO.FileOptions.SequentialScan;
-    private string PathFor(Guid key) => Path.Combine(root, $"{key:N}.bin");
+    public async Task DeleteAsync(Guid key, CancellationToken cancellationToken)
+    {
+        var blob = await db.FileBlobs.FindAsync([key], cancellationToken);
+        if (blob is null) return;
+        db.FileBlobs.Remove(blob);
+        await db.SaveChangesAsync(cancellationToken);
+    }
 }

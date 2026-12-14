@@ -30,6 +30,19 @@ public sealed class LearningDocument : OwnedRecord
     public string? SuggestedPrerequisitesJson { get; set; }
 }
 
+/// <summary>
+/// Durable storage for uploaded document bytes, keyed by <see cref="LearningDocument.StorageKey"/>. Lives in
+/// Postgres rather than the local filesystem so uploads survive restarts/redeploys on hosts with no persistent
+/// disk (Render's free tier) - the same reasoning that moved ASP.NET Data Protection keys off disk. Bounded by
+/// the existing per-file/per-user upload quotas, so this never grows unbounded.
+/// </summary>
+public sealed class FileBlob
+{
+    public Guid Id { get; set; }
+    public byte[] Data { get; set; } = [];
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class DocumentSection : Record
 {
     public Guid DocumentId { get; set; }

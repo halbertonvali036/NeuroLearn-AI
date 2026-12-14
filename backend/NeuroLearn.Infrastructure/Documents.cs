@@ -50,7 +50,7 @@ public sealed class Documents(LearningDb db, CurriculumService curriculum, IPriv
         }
         catch
         {
-            files.Delete(key);
+            await files.DeleteAsync(key, ct);
             throw;
         }
         await transaction.CommitAsync(ct);
@@ -72,7 +72,7 @@ public sealed class Documents(LearningDb db, CurriculumService curriculum, IPriv
     public async Task<(Stream Stream, string ContentType, string Name)> Content(Guid owner, Guid id, CancellationToken ct)
     {
         var doc = await Require(owner, id, ct);
-        try { return (files.Open(Guid.Parse(doc.StorageKey)), doc.ContentType, doc.Name); }
+        try { return (await files.OpenAsync(Guid.Parse(doc.StorageKey), ct), doc.ContentType, doc.Name); }
         catch (FileNotFoundException) { throw RequestProblem.Missing(); }
     }
 
@@ -109,7 +109,7 @@ public sealed class Documents(LearningDb db, CurriculumService curriculum, IPriv
         db.Documents.Remove(doc);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        files.Delete(Guid.Parse(doc.StorageKey));
+        await files.DeleteAsync(Guid.Parse(doc.StorageKey), ct);
     }
 
     public async Task<DocumentIntelligenceDto> Intelligence(Guid owner, Guid id, CancellationToken ct) => await ToIntelligenceDto(await Require(owner, id, ct), ct);
@@ -449,7 +449,7 @@ public sealed class DocumentWorker(IServiceScopeFactory scopes, ILogger<Document
             var ocrSeconds = scope.ServiceProvider.GetRequiredService<IOptions<OcrOptions>>().Value.TimeoutSeconds;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(TimeSpan.FromSeconds(Math.Max(45, ocrSeconds + 30)));
-            await using var input = scope.ServiceProvider.GetRequiredService<IPrivateFiles>().Open(Guid.Parse(key));
+            await using var input = await scope.ServiceProvider.GetRequiredService<IPrivateFiles>().OpenAsync(Guid.Parse(key), deadline.Token);
             sections = await scope.ServiceProvider.GetRequiredService<IDocumentTextExtractor>().ExtractAsync(input, type, deadline.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

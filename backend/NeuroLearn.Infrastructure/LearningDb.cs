@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,8 @@ using NpgsqlTypes;
 
 namespace NeuroLearn.Infrastructure;
 
-public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityDbContext<User, IdentityRole<Guid>, Guid>(options)
+public sealed class LearningDb(DbContextOptions<LearningDb> options) :
+    IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
     public DbSet<UserProfile> Profiles => Set<UserProfile>();
     public DbSet<UserPreferences> Preferences => Set<UserPreferences>();
@@ -51,6 +53,8 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) : IdentityD
     public DbSet<Feedback> Feedback => Set<Feedback>();
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
     public DbSet<AdminAuditLog> AdminAudit => Set<AdminAuditLog>();
+    public DbSet<FileBlob> FileBlobs => Set<FileBlob>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public Task<IDbContextTransaction> LockOwner(Guid owner, CancellationToken ct) =>
         BeginLockedTransaction(owner.ToString(), ct);

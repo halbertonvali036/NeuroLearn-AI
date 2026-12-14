@@ -46,7 +46,7 @@ All settings are environment variables (`__` separates configuration sections). 
 | `Auth__Codes__MaxAttempts` | `5` | Wrong guesses before the code is dead and a resend is required. |
 | `Auth__Codes__MaxSendsPerHour` | `5` | Per-account hourly cap, tracked separately for verification and password reset. |
 | `Auth__TrustProxyClientIpHeader` | unset (disabled) | Set to the exact header name a trusted reverse proxy/load balancer overwrites on every hop - `X-Real-IP` on Railway, `X-Forwarded-For` on Render - only when untrusted auth traffic enters exclusively through that edge. Comma-separated values (hop chains) use the first address. Leave unset for direct TCP or untrusted private services, which can supply arbitrary headers. |
-| `Auth__KeyRingPath` | `/data/key-ring` in the API Docker image | Persistent, private ASP.NET Data Protection key storage. A volume mounted at `/data` lets links survive API restarts. Every replica that redeems tokens must share the same key ring. |
+| *(none needed)* | — | ASP.NET Data Protection keys persist in the `DataProtectionKeys` table via `PersistKeysToDbContext<LearningDb>()` - no key-ring path or mounted volume required. Every replica shares the same database, so this also satisfies "every replica that redeems tokens must share the same key ring" automatically. |
 | `Email__Provider` | `smtp` | `smtp`, `resend`, `gmail` or `brevo`. |
 | `Email__Host`, `Email__Port` | —, `587` | SMTP relay host and STARTTLS port. |
 | `Email__Username`, `Email__Password` | — | SMTP credentials. |
@@ -266,10 +266,10 @@ automated mail. Acceptable for a hackathon demo, not for a real student cohort.
    Email__AppBaseUrl=https://neurolearn-ai-nine.vercel.app
    Auth__RequireEmailVerification=true
    ```
-   Use `Auth__KeyRingPath=/data/key-ring` with a persistent volume at `/data` (this path is already
-   the Docker default) when the host provides one. For a public-edge-only API, also set
-   `Auth__TrustProxyClientIpHeader` to the exact header your host's edge overwrites (`X-Real-IP` on Railway,
-   `X-Forwarded-For` on Render) - see docs/HOSTING_MIGRATION.md for the current Render deployment.
+   Data Protection keys persist in Postgres automatically - no key-ring path or volume to configure. For a
+   public-edge-only API, also set `Auth__TrustProxyClientIpHeader` to the exact header your host's edge
+   overwrites (`X-Real-IP` on Railway, `X-Forwarded-For` on Render) - see docs/HOSTING_MIGRATION.md for the
+   current Render deployment.
    The SMTP variables are not needed with Resend. Stage changes for the coordinated release.
 6. After the approved staging deployment, register with an inbox you control that differs from the Resend
    account email. Check **Resend → Emails** for delivery and confirm the message arrived. Enter the code, request
@@ -345,8 +345,8 @@ and an HTTPS frontend origin for reset links. Leaving the verification variable 
 1. In **Railway → neurolearn-api → Variables**, stage `Google__ClientId` and the `Email__*` variables for exactly one
    provider (`brevo`, `gmail` or `resend`). Keep
    `Cors__Origins__0=https://neurolearn-ai-nine.vercel.app`, `Hosting__TlsTerminatedAtProxy=true` and
-   `Auth__CrossSiteCookies=true` for the current cross-site deployment. Persist `Auth__KeyRingPath` on a private volume
-   shared by the API instances that redeem password-reset tokens. Do not apply staged changes before release approval.
+   `Auth__CrossSiteCookies=true` for the current cross-site deployment. Data Protection keys persist in Postgres
+   automatically, shared by every API instance that redeems password-reset tokens. Do not apply staged changes before release approval.
 2. Temporarily turn off public registration in the admin settings. Apply the migration (grandfathering + `EmailCodes`).
    This prevents the previous API revision from creating an unconfirmed account after the grandfathering step, and
    keeps the previous frontend from receiving a registration response it cannot handle.

@@ -342,7 +342,7 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         var keys = await db.Documents.AsNoTracking().Where(d => d.OwnerId == owner).Select(d => d.StorageKey).ToListAsync(ct);
         Ensure(await users.DeleteAsync(user));
         await transaction.CommitAsync(ct);
-        foreach (var key in keys) files.Delete(Guid.Parse(key));
+        foreach (var key in keys) await files.DeleteAsync(Guid.Parse(key), ct);
     }
 
     private async Task LockGoogleAccount(User user, CancellationToken ct)

@@ -128,8 +128,8 @@ public interface IGoogleIdentityValidator
 public interface IPrivateFiles
 {
     Task StoreAsync(Guid key, Stream data, CancellationToken cancellationToken);
-    Stream Open(Guid key);
-    void Delete(Guid key);
+    Task<Stream> OpenAsync(Guid key, CancellationToken cancellationToken);
+    Task DeleteAsync(Guid key, CancellationToken cancellationToken);
 }
 
 public record ExtractedSection(int Number, string Text);
