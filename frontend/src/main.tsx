@@ -1,15 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { MotionConfig } from 'framer-motion'
 import { CheckCircle2, X } from 'lucide-react'
 import { Component, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import i18n from './app/i18n'
 import { queryClient } from './app/query'
-import Shell from './app/Shell'
 import { useApp } from './app/store'
 import { usePublicAppearance } from './app/preferences'
 import { Button, ErrorState, Skeleton } from './components/ui'
+import { ConnectionStatus } from './components/ConnectionStatus'
 import LandingPage from './features/landing/LandingPage'
 import { backendMode } from './services/http'
 import { isAdministrativePath } from './services/roles'
@@ -17,6 +17,7 @@ import '@fontsource-variable/inter'
 import './styles.css'
 import './phase5.css'
 
+const Shell = lazy(() => import('./app/Shell'))
 const OverviewPage = lazy(() => import('./features/overview/OverviewPage'))
 const AuthPage = lazy(() => import('./features/auth/AuthPage'))
 const RealAuthPage = lazy(() => import('./features/auth/RealAuthPage'))
@@ -40,15 +41,18 @@ const AdminApp = lazy(() => import('./features/admin/AdminApp'))
 const NotFoundPage = lazy(() => import('./features/notfound/NotFoundPage'))
 
 function WorkspaceGate() {
-  const { session, sessionError, restore } = useApp()
+  const { t } = useTranslation()
+  const session = useApp((state) => state.session)
+  const sessionError = useApp((state) => state.sessionError)
+  const restore = useApp((state) => state.restore)
   useEffect(() => {
     if (backendMode && useApp.getState().session === 'loading') void restore()
   }, [restore])
   if (!backendMode || session === 'signedIn') return <Shell />
   if (session === 'signedOut') return <Navigate to="/auth/login" replace />
   return <div className="route-loading">{session === 'error'
-    ? <><ErrorState message={sessionError ?? 'Unable to open your workspace.'} retry={() => void restore()} /><Button asChild><Link to="/auth/login">Sign in</Link></Button></>
-    : <Skeleton label="Restoring your workspace" />}</div>
+    ? <><ErrorState message={t(sessionError ?? 'Unable to open your workspace.')} retry={() => void restore()} /><Button asChild><Link to="/auth/login">{t('Sign in')}</Link></Button></>
+    : <ConnectionStatus label={t('Restoring your workspace')} />}</div>
 }
 
 function ApiUnavailable({ title, detail }: { title: string; detail: string }) {
@@ -62,10 +66,11 @@ class PageBoundary extends Component<{ children: ReactNode; route: string }, { f
     if (previous.route !== this.props.route && this.state.failed) this.setState({ failed: false })
   }
   render() {
-    return this.state.failed ? <div className="route-error"><ErrorState message="This page couldn’t open. Retry or return to the overview." retry={() => window.location.reload()} /><Button asChild><Link to="/app">Back to overview</Link></Button></div> : this.props.children
+    return this.state.failed ? <div className="route-error"><ErrorState message={i18n.t('This page couldn’t open. Retry or return to the overview.')} retry={() => window.location.reload()} /><Button asChild><Link to="/app">{i18n.t('Back to overview')}</Link></Button></div> : this.props.children
   }
 }
 function App() {
+  const { t } = useTranslation()
   const location = useLocation()
   const workspacePreferences = useApp((state) => state.workspace.preferences)
   const publicAppearance = usePublicAppearance((state) => state.preferences)
@@ -101,8 +106,8 @@ function App() {
     const timeout = window.setTimeout(dismiss, notice.kind === 'error' ? 8500 : 4500)
     return () => window.clearTimeout(timeout)
   }, [notice, dismiss])
-  return <MotionConfig reducedMotion={preferences.motion ? 'always' : 'user'}>
-    <PageBoundary route={location.pathname}><Suspense fallback={<div className="route-loading"><Skeleton label="Loading workspace page" /></div>}>
+  return <>
+    <PageBoundary route={location.pathname}><Suspense fallback={<div className="route-loading"><Skeleton label={t('Loading workspace page')} /></div>}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/auth/:page" element={<AuthLayout>{backendMode
@@ -120,15 +125,15 @@ function App() {
           <Route path="focus" element={backendMode ? <RealFocusPage /> : <FocusPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
           <Route path="accessibility" element={<AccessibilityPage />} />
-          <Route path="teacher" element={backendMode ? <ApiUnavailable title="Teacher Portal" detail="Classrooms and assessment assignments are available through the API. The real-mode teacher interface is not connected yet." /> : <TeacherPage />} />
+          <Route path="teacher" element={backendMode ? <ApiUnavailable title={t('Teacher Portal')} detail={t('The teacher workspace isn’t available in this build.')} /> : <TeacherPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
         <Route path="/admin/*" element={<AdminApp />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense></PageBoundary>
-    {notice && <div className="toast" role={notice.kind === 'error' ? 'alert' : 'status'}><CheckCircle2 size={18} /><span>{notice.message}</span><Button variant="ghost" size="icon" aria-label="Dismiss notification" onClick={dismiss}><X size={16} /></Button></div>}
-  </MotionConfig>
+    {notice && <div className="toast" role={notice.kind === 'error' ? 'alert' : 'status'}><CheckCircle2 size={18} /><span>{notice.message}</span><Button variant="ghost" size="icon" aria-label={t('Dismiss notification')} onClick={dismiss}><X size={16} /></Button></div>}
+  </>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}><BrowserRouter><App /></BrowserRouter></QueryClientProvider></StrictMode>)

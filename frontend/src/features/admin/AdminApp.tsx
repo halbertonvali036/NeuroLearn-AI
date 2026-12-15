@@ -1,23 +1,27 @@
-import { Suspense, useEffect, useLayoutEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Button, ErrorState, Skeleton } from '../../components/ui'
+import { ConnectionStatus } from '../../components/ConnectionStatus'
+import i18n from '../../app/i18n'
 import { backendMode } from '../../services/http'
-import NotFoundPage from '../notfound/NotFoundPage'
 import AdminLayout from './AdminLayout'
-import AdminOverviewPage from './AdminOverviewPage'
-import AdminUsersPage from './AdminUsersPage'
-import AdminRolesPage from './AdminRolesPage'
-import AdminTeachersPage from './AdminTeachersPage'
-import AdminAiPage from './AdminAiPage'
-import AdminDocumentsPage from './AdminDocumentsPage'
-import AdminHealthPage from './AdminHealthPage'
-import AdminAuditPage from './AdminAuditPage'
-import AdminAnnouncementsPage from './AdminAnnouncementsPage'
-import AdminFeedbackPage from './AdminFeedbackPage'
-import AdminSettingsPage from './AdminSettingsPage'
 import { useAdminAuth } from './auth'
+import { useAdminT } from './i18n'
 import { useAdminPreferences } from './preferences'
 import './admin.css'
+
+const NotFoundPage = lazy(() => import('../notfound/NotFoundPage'))
+const AdminOverviewPage = lazy(() => import('./AdminOverviewPage'))
+const AdminUsersPage = lazy(() => import('./AdminUsersPage'))
+const AdminRolesPage = lazy(() => import('./AdminRolesPage'))
+const AdminTeachersPage = lazy(() => import('./AdminTeachersPage'))
+const AdminAiPage = lazy(() => import('./AdminAiPage'))
+const AdminDocumentsPage = lazy(() => import('./AdminDocumentsPage'))
+const AdminHealthPage = lazy(() => import('./AdminHealthPage'))
+const AdminAuditPage = lazy(() => import('./AdminAuditPage'))
+const AdminAnnouncementsPage = lazy(() => import('./AdminAnnouncementsPage'))
+const AdminFeedbackPage = lazy(() => import('./AdminFeedbackPage'))
+const AdminSettingsPage = lazy(() => import('./AdminSettingsPage'))
 
 /**
  * There is no administration login page. The panel reuses the single
@@ -33,10 +37,12 @@ export default function AdminApp() {
 }
 
 function AdminLoading() {
-  return <div className="admin-route-state"><Skeleton label="Loading" /></div>
+  const t = useAdminT()
+  return <div className="admin-route-state"><Skeleton label={t('Loading')} /></div>
 }
 
 function AdminGate() {
+  const t = useAdminT()
   const location = useLocation()
   const session = useAdminAuth((state) => state.session)
   const error = useAdminAuth((state) => state.error)
@@ -49,11 +55,11 @@ function AdminGate() {
     void restore()
   }, [restore])
 
-  if (session === 'loading') return <AdminLoading />
+  if (session === 'loading') return <main className="admin-route-state"><ConnectionStatus label={t('Restoring the administration session')} translate={t} /></main>
   if (session === 'signedIn') return <AdminSurface base={base} />
   if (session === 'error') return <main className="admin-route-state">
-    <ErrorState message={error ?? 'This page could not be loaded.'} retry={() => void restore()} />
-    <Button asChild variant="secondary"><Link to="/">Back to Home</Link></Button>
+    <ErrorState message={t(error ?? 'This page could not be loaded.')} retry={() => void restore()} retryLabel={t('Retry')} />
+    <Button asChild variant="secondary"><Link to="/">{t('Back to Home')}</Link></Button>
   </main>
   return <NotFoundPage />
 }
@@ -67,10 +73,16 @@ function AdminSurface({ base }: { base: string }) {
     root.classList.remove('high-contrast', 'reduce-motion', 'reading-spacing', 'notfound-active')
     root.style.fontSize = '100%'
     root.lang = language
-    document.body.classList.add('admin-body')
-    return () => document.body.classList.remove('admin-body')
+    void i18n.changeLanguage(language)
   }, [theme, language])
   return <AdminLayout base={base}>
+    <AdminRoutes base={base} />
+  </AdminLayout>
+}
+
+function AdminRoutes({ base }: { base: string }) {
+  const t = useAdminT()
+  return <Suspense fallback={<Skeleton label={t('Loading administration data')} />}>
     <Routes>
       <Route index element={<AdminOverviewPage />} />
       <Route path="users" element={<AdminUsersPage />} />
@@ -85,5 +97,5 @@ function AdminSurface({ base }: { base: string }) {
       <Route path="settings" element={<AdminSettingsPage />} />
       <Route path="*" element={<Navigate to={base} replace />} />
     </Routes>
-  </AdminLayout>
+  </Suspense>
 }

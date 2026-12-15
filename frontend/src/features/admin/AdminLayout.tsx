@@ -2,7 +2,7 @@ import {
   Bot, BookOpenCheck, ClipboardList, LayoutDashboard, Megaphone, MessageSquare, Moon, ScrollText,
   ServerCog, Settings2, ShieldCheck, Sun, Users, UsersRound, Menu, X, LogOut,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Button, cn } from '../../components/ui'
 import { useAdminAuth } from './auth'
@@ -30,19 +30,41 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
   const { account, context, signOut } = useAdminAuth()
   const { theme, language, setTheme, setLanguage } = useAdminPreferences()
   const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  const main = useRef<HTMLDivElement>(null)
   useEffect(() => { setOpen(false) }, [location.pathname])
+  useEffect(() => {
+    if (!open) return
+    const pane = main.current
+    const trigger = menu.current
+    if (pane) pane.inert = true
+    close.current?.focus()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    const breakpoint = window.matchMedia('(max-width: 1040px)')
+    const closeOnDesktop = (event: MediaQueryListEvent) => { if (!event.matches) setOpen(false) }
+    document.addEventListener('keydown', escape)
+    breakpoint.addEventListener('change', closeOnDesktop)
+    return () => {
+      if (pane) pane.inert = false
+      document.removeEventListener('keydown', escape)
+      breakpoint.removeEventListener('change', closeOnDesktop)
+      trigger?.focus()
+    }
+  }, [open])
   const entries = useMemo(() => navigation.map((item) => ({ ...item, to: `${base}${item.path}` })), [base])
   const current = entries.find((item) => item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))
 
   return <div className="admin-shell">
-    <a className="admin-skip" href="#admin-content">Skip to content</a>
-    <div className="admin-ambient" aria-hidden="true" />
-    {open && <button className="admin-scrim" aria-label={t('Close menu')} onClick={() => setOpen(false)} />}
-    <aside className={cn('admin-sidebar', open && 'admin-sidebar-open')} aria-label={t('Administration')}>
+    <a className="admin-skip" href="#admin-content">{t('Skip to content')}</a>
+    {open && <div className="admin-scrim" aria-hidden="true" onClick={() => setOpen(false)} />}
+    <aside id="admin-sidebar" className={cn('admin-sidebar', open && 'admin-sidebar-open')} aria-label={t('Administration')}>
       <div className="admin-brand">
         <div className="admin-brand-mark"><Bot size={21} aria-hidden="true" /></div>
         <div><strong>{context?.platformName || 'NeuroLearn AI'}</strong><span>{t('Administration')}</span></div>
-        <Button size="icon" variant="ghost" className="admin-sidebar-close" aria-label={t('Close menu')} onClick={() => setOpen(false)}><X size={18} /></Button>
+        <Button ref={close} size="icon" variant="ghost" className="admin-sidebar-close" aria-label={t('Close menu')} onClick={() => setOpen(false)}><X size={18} /></Button>
       </div>
       <nav className="admin-nav">
         {entries.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end}
@@ -59,9 +81,9 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
       </div>
     </aside>
 
-    <div className="admin-main">
+    <div className="admin-main" ref={main}>
       <header className="admin-topbar">
-        <Button size="icon" variant="ghost" className="admin-menu-button" aria-label={t('Open menu')} onClick={() => setOpen(true)}><Menu size={20} /></Button>
+        <Button ref={menu} size="icon" variant="ghost" className="admin-menu-button" aria-label={t('Open menu')} aria-expanded={open} aria-controls="admin-sidebar" onClick={() => setOpen(true)}><Menu size={20} /></Button>
         <div className="admin-topbar-title"><ClipboardList size={16} aria-hidden="true" /><span>{t(current?.label || 'Overview')}</span></div>
         <div className="admin-topbar-actions">
           <label className="admin-language">
@@ -79,7 +101,7 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
           </Badge>
         </div>
       </header>
-      <main id="admin-content" className="admin-content">
+      <main id="admin-content" className="admin-content" tabIndex={-1}>
         {/* Keying on the route replays the short entrance transition without
             remounting the sidebar or re-fetching any page data. */}
         <div className="admin-view" key={location.pathname}>{children}</div>

@@ -7,8 +7,6 @@ import type { AdminContext } from './types'
 export type AdminAccount = { userId: string; displayName: string; roles: string[] }
 export type AdminSession = 'loading' | 'signedOut' | 'denied' | 'signedIn' | 'error'
 
-export const isAdminAccount = hasAdministrativeRole
-
 interface AdminAuthState {
   session: AdminSession
   account?: AdminAccount

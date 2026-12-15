@@ -244,7 +244,8 @@ a.row:hover, .library-button:hover, .search-result:hover { color: var(--primary)
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
 .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 18px; }
 .settings-nav { position: sticky; top: 14px; display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.settings-nav a { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 7px; color: var(--muted); font-size: .83rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.settings-nav a { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 7px; color: var(--muted); font-size: .83rem; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+.settings-nav a svg { flex: none; }
 .settings-nav a:hover { background: var(--surface-soft); color: var(--text); }
 .settings-section { scroll-margin-top: 14px; }
 .settings-content > .panel h3 { font-size: .95rem; font-weight: 720; margin-bottom: 8px; }
@@ -330,7 +331,12 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 .review-card > span { display: grid; gap: 9px; }
 .review-card span strong { font-size: 1.25rem; }
 .review-card small, .review-card span span { color: var(--violet); }
-.flip-content { transform: rotateY(180deg); }
+.review-card { transition: transform .38s cubic-bezier(.3, .7, .3, 1); }
+.review-card[aria-pressed="true"], .review-card[aria-pressed="true"] > span { transform: rotateY(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .review-card[aria-pressed="true"], .review-card[aria-pressed="true"] > span { transform: none; }
+}
+.reduce-motion .review-card[aria-pressed="true"], .reduce-motion .review-card[aria-pressed="true"] > span { transform: none; }
 .focus-clock { display: grid; padding: 20px 5px; justify-items: center; gap: 10px; text-align: center; }
 .focus-clock [role="timer"] { font-size: clamp(2.5rem, 7.5vw, 5.4rem); font-weight: 760; font-variant-numeric: tabular-nums; line-height: 1.12; letter-spacing: -.07em; }
 .focus-clock > p { color: var(--muted); }

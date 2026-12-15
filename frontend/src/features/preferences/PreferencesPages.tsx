@@ -29,12 +29,14 @@ function AccessibilityControls() {
 }
 
 export function AccessibilityPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { preferences } = usePreferences()
   const [reader, setReader] = useState(false)
   const [speechStatus, setSpeechStatus] = useState('')
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const supported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+  const language = i18n.resolvedLanguage ?? 'en'
+  const voice = voices.find((item) => item.lang.toLowerCase().split('-')[0] === language)
   useEffect(() => {
     if (!supported) return
     const refresh = () => setVoices(window.speechSynthesis.getVoices())
@@ -42,31 +44,33 @@ export function AccessibilityPage() {
     window.speechSynthesis.addEventListener('voiceschanged', refresh)
     return () => { window.speechSynthesis.removeEventListener('voiceschanged', refresh); window.speechSynthesis.cancel() }
   }, [supported])
+  useEffect(() => {
+    if (supported) window.speechSynthesis.cancel()
+    setSpeechStatus('')
+  }, [language, supported])
   function speak() {
-    if (!voices.length) return
-    const voice = voices.find((item) => item.lang.toLowerCase().startsWith('en'))
-    if (!voice) { setSpeechStatus('No English browser voice is available for this sample.'); return }
-    const utterance = new SpeechSynthesisUtterance(sample)
+    if (!voice) return
+    const utterance = new SpeechSynthesisUtterance(t(sample))
     utterance.voice = voice
     utterance.lang = voice.lang
-    utterance.onend = () => setSpeechStatus('Reading finished.')
-    utterance.onerror = () => setSpeechStatus('The browser could not read this text.')
+    utterance.onend = () => setSpeechStatus(t('Reading finished.'))
+    utterance.onerror = () => setSpeechStatus(t('The browser could not read this text.'))
     window.speechSynthesis.cancel()
     window.speechSynthesis.speak(utterance)
-    setSpeechStatus('Reading sample aloud…')
+    setSpeechStatus(t('Reading sample aloud…'))
   }
   return <>
-    <PageHeading title={t('Accessibility')} description="Adjust the workspace to support the way you read, focus and navigate." />
+    <PageHeading title={t('Accessibility')} description={t('Adjust the workspace to support the way you read, focus and navigate.')} />
     <div className="split-layout">
-      <Panel title="Display and reading preferences" subtitle="Changes apply across this browser."><AccessibilityControls /></Panel>
-      <Panel title="Reading tools" subtitle="A simplified sample and browser text-to-speech.">
-        <div className="reading-sample" lang="en"><h3>One concept at a time</h3><p>{sample}</p></div>
-        <div className="actions"><Button onClick={() => setReader(true)}><Eye size={16} /> Simplified reader</Button><Button disabled={!voices.length} onClick={speak}><Volume2 size={16} />{t('Read aloud')}</Button>{supported && <Button variant="ghost" onClick={() => { window.speechSynthesis.cancel(); setSpeechStatus('Reading stopped.') }}>Stop</Button>}</div>
-        <p className="muted" role="status">{speechStatus || (!supported ? 'Text-to-speech is unavailable in this browser.' : !voices.length ? 'No browser speech voices are currently available.' : `${voices.length} browser voices available.`)}</p>
-        <Pill>Motion: {preferences.motion ? 'reduced' : 'system preference'}</Pill>
+      <Panel title={t('Display and reading preferences')} subtitle={t('Changes apply across this browser.')}><AccessibilityControls /></Panel>
+      <Panel title={t('Reading tools')} subtitle={t('A simplified sample and browser text-to-speech.')}>
+         <div className="reading-sample" lang={language}><h3>{t('One concept at a time')}</h3><p>{t(sample)}</p></div>
+         <div className="actions"><Button onClick={() => setReader(true)}><Eye size={16} /> {t('Simplified reader')}</Button><Button disabled={!voice} onClick={speak}><Volume2 size={16} />{t('Read aloud')}</Button>{voice && <Button variant="ghost" onClick={() => { window.speechSynthesis.cancel(); setSpeechStatus(t('Reading stopped.')) }}>{t('Stop')}</Button>}</div>
+         <p className="muted" role="status">{speechStatus || (!supported ? t('Text-to-speech is unavailable in this browser.') : !voice ? t('No browser voice is available for this language.') : '')}</p>
+        <Pill>{t('Motion: {{state}}', { state: preferences.motion ? t('reduced') : t('system preference') })}</Pill>
       </Panel>
     </div>
-    <Modal open={reader} onOpenChange={setReader} title="Simplified reader" description="A distraction-free reading sample."><div className="reading-sample" lang="en"><h3>One concept at a time</h3><p>{sample}</p></div><Button disabled={!voices.length} onClick={speak}><Volume2 size={16} />{t('Read aloud')}</Button></Modal>
+     <Modal open={reader} onOpenChange={setReader} title={t('Simplified reader')} description={t('A distraction-free reading sample.')}><div className="reading-sample" lang={language}><h3>{t('One concept at a time')}</h3><p>{t(sample)}</p></div><Button disabled={!voice} onClick={speak}><Volume2 size={16} />{t('Read aloud')}</Button></Modal>
   </>
 }
 
@@ -180,19 +184,19 @@ export function SettingsPage() {
   const initials = profile.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('')
   const role = backendMode ? t(account && isTeacher(account) ? 'Teacher' : 'Student') : t('Demo student')
   return <>
-    <PageHeading title={t('Settings')} description={backendMode ? 'Manage your profile, workspace preferences and private data.' : 'Manage your demo profile, workspace experience and local data.'} />
+    <PageHeading title={t('Settings')} description={backendMode ? t('Manage your profile, workspace preferences and private data.') : t('Manage your demo profile, workspace experience and local data.')} />
     <div className="settings-layout">
       <nav className="settings-nav" aria-label={t('Settings')}>
         {sections.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`}><Icon size={16} strokeWidth={1.75} />{t(label)}</a>)}
       </nav>
       <div className="stack settings-content">
 
-        <section id="account" className="settings-section"><Panel title={t('Account and Profile')} subtitle={backendMode ? 'Only you can access your learner profile.' : 'Use a fictional name. No account or credentials are created.'}>
+        <section id="account" className="settings-section"><Panel title={t('Account and Profile')} subtitle={backendMode ? t('Only you can access your learner profile.') : t('Use a fictional name. No account or credentials are created.')}>
           <div className="settings-identity"><span className="avatar settings-avatar">{initials || <User size={16} />}</span>
             <div><strong>{profile}</strong><Pill>{role}</Pill></div></div>
           <form key={workspace.profile?.name ?? 'default'} className="form-stack" onSubmit={save}>
             <label>{t('Name')}<input name="name" required maxLength={40} defaultValue={workspace.profile?.name ?? 'Alex Morgan'} /></label>
-            <label>Study goal<input name="goal" maxLength={120} defaultValue={workspace.profile?.goal ?? ''} /></label>
+            <label>{t('Study goal')}<input name="goal" maxLength={120} defaultValue={workspace.profile?.goal ?? ''} /></label>
             {workspace.profile?.email && <label>{t('Email address')}<input value={workspace.profile.email} disabled /></label>}
             {workspace.profile?.createdAt && <p className="muted"><Mail size={13} /> {t('Member since')} {displayDay(workspace.profile.createdAt, { year: 'numeric', month: 'long', day: 'numeric' })}</p>}
             <Button variant="primary" type="submit"><Save size={16} /> {t('Save profile')}</Button>
@@ -222,8 +226,8 @@ export function SettingsPage() {
             event.preventDefault()
             const timeZone = String(new FormData(event.currentTarget).get('timeZone')).trim()
             try { new Intl.DateTimeFormat('en', { timeZone }); set({ timeZone }) }
-            catch { notify('Enter a valid time zone, such as Asia/Baku or UTC.', 'error') }
-          }}><label>Study time zone<input name="timeZone" required maxLength={100} defaultValue={preferences.timeZone ?? 'UTC'} /></label><Button type="submit" size="small">Save time zone</Button></form>}
+            catch { notify(t('Enter a valid time zone, such as Asia/Baku or UTC.'), 'error') }
+          }}><label>{t('Study time zone')}<input name="timeZone" required maxLength={100} defaultValue={preferences.timeZone ?? 'UTC'} /></label><Button type="submit" size="small">{t('Save time zone')}</Button></form>}
           <p className="muted">{t('Regional number and date formatting isn’t available yet — dates currently follow your selected language.')}</p>
         </div></Panel></section>
 
@@ -236,7 +240,7 @@ export function SettingsPage() {
         </div></Panel></section>
 
         <section id="learning" className="settings-section"><Panel title={t('Learning Preferences')}><div className="form-stack">
-          <label>{t('Preferred study duration')} · {preferences.preferredStudyMinutes} min<input type="range" min={5} max={180} step={5} value={preferences.preferredStudyMinutes} onChange={(event) => set({ preferredStudyMinutes: Number(event.target.value) })} /></label>
+           <label>{t('Preferred study duration')} · {t('{{minutes}} min', { minutes: preferences.preferredStudyMinutes })}<input type="range" min={5} max={180} step={5} value={preferences.preferredStudyMinutes} onChange={(event) => set({ preferredStudyMinutes: Number(event.target.value) })} /></label>
           <p className="muted">{t('Used as the default length for new Focus Zone sessions.')}</p>
           <p className="muted">{t('Daily study goals are managed from the Overview page.')}</p>
           <p className="muted">{t('The AI Tutor replies in the language selected above.')}</p>
@@ -251,11 +255,11 @@ export function SettingsPage() {
         <section id="privacy" className="settings-section">
           {backendMode ? <Panel title={t('Privacy and Data')}>
             <p className="muted">{t('Exporting your data isn’t available yet.')}</p>
-            <Button variant="danger" onClick={() => setConfirm(true)}>Delete account</Button>
+            <Button variant="danger" onClick={() => setConfirm(true)}>{t('Delete account')}</Button>
           </Panel>
-            : <Panel title={t('Privacy and Data')} subtitle="Restore the initial fictional records and remove local workspace changes.">
+            : <Panel title={t('Privacy and Data')} subtitle={t('Restore the initial fictional records and remove local workspace changes.')}>
               <p className="muted">{t('Exporting your data isn’t available yet.')}</p>
-              <Button variant="danger" onClick={() => setConfirm(true)}><RotateCcw size={16} /> Reset demo data</Button>
+              <Button variant="danger" onClick={() => setConfirm(true)}><RotateCcw size={16} /> {t('Reset demo data')}</Button>
             </Panel>}
         </section>
 
@@ -268,13 +272,13 @@ export function SettingsPage() {
 
       </div>
     </div>
-    <Modal open={confirm} onOpenChange={setConfirm} title={backendMode ? 'Delete this account?' : 'Reset demo data?'} description={backendMode ? 'This permanently deletes your private learning data.' : 'This replaces local changes, including assessment history, preferences and your demo profile, with the starting fixtures.'}>
+    <Modal open={confirm} onOpenChange={setConfirm} title={backendMode ? t('Delete this account?') : t('Reset demo data?')} description={backendMode ? t('This permanently deletes your private learning data.') : t('This replaces local changes, including assessment history, preferences and your demo profile, with the starting fixtures.')}>
       {backendMode ? <form className="form-stack" onSubmit={(event) => {
         event.preventDefault()
         const password = String(new FormData(event.currentTarget).get('password'))
         void http.deleteAccount(password).then(() => { setConfirm(false); useApp.getState().signedOut() }, notifyApiError)
-      }}><label>Confirm your password<input name="password" type="password" required autoComplete="current-password" /></label><Button type="submit" variant="danger">Delete my account</Button></form>
-        : <div className="actions"><Button variant="danger" onClick={() => { useApp.getState().dismiss(); reset(); setConfirm(false) }}>Restore demo fixtures</Button><Button onClick={() => setConfirm(false)}>{t('Cancel')}</Button></div>}
+      }}><label>{t('Confirm your password')}<input name="password" type="password" required autoComplete="current-password" /></label><Button type="submit" variant="danger">{t('Delete my account')}</Button></form>
+        : <div className="actions"><Button variant="danger" onClick={() => { useApp.getState().dismiss(); reset(); setConfirm(false) }}>{t('Restore demo fixtures')}</Button><Button onClick={() => setConfirm(false)}>{t('Cancel')}</Button></div>}
     </Modal>
   </>
 }

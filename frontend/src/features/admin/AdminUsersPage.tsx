@@ -105,17 +105,17 @@ function UserDialog({ user, onClose, isSuper, onChanged }: {
   }
   const saveRoles = useMutation({
     mutationFn: () => adminApi.setRoles(user!.id, roles),
-    onSuccess: async () => { setMessage('Roles saved. The account must sign in again because sessions were revoked.'); setError(''); await invalidate() },
+    onSuccess: async () => { setMessage(t('Roles saved. The account must sign in again because sessions were revoked.')); setError(''); await invalidate() },
     onError: (failure) => { setMessage(''); setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) },
   })
   const status = useMutation({
     mutationFn: (suspended: boolean) => adminApi.setStatus(user!.id, suspended),
-    onSuccess: async () => { setMessage('Account status updated.'); setError(''); await invalidate() },
+    onSuccess: async () => { setMessage(t('Account status updated.')); setError(''); await invalidate() },
     onError: (failure) => setError(failure instanceof Error ? failure.message : t('The request could not be completed.')),
   })
   const revoke = useMutation({
     mutationFn: () => adminApi.revokeSessions(user!.id),
-    onSuccess: async () => { setMessage('All active sessions were revoked.'); setError(''); await invalidate() },
+    onSuccess: async () => { setMessage(t('All active sessions were revoked.')); setError(''); await invalidate() },
     onError: (failure) => setError(failure instanceof Error ? failure.message : t('The request could not be completed.')),
   })
   const remove = useMutation({

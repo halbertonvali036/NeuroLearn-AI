@@ -4,6 +4,7 @@ import { cva } from 'class-variance-authority'
 import { clsx } from 'clsx'
 import { AlertCircle, Inbox, X } from 'lucide-react'
 import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { twMerge } from 'tailwind-merge'
 
 export const cn = (...classes: Parameters<typeof clsx>) => twMerge(clsx(classes))
@@ -36,13 +37,16 @@ export function Progress({ value, label, tone }: { value: number; label: string;
 export function Empty({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   return <div className="empty"><Inbox size={23} aria-hidden="true"/><strong>{title}</strong>{description && <p>{description}</p>}{action}</div>
 }
-export function ErrorState({ message, retry }: { message: string; retry?: () => void }) {
-  return <div className="error-state" role="alert"><AlertCircle size={19} /><p>{message}</p>{retry && <Button onClick={retry}>Retry</Button>}</div>
+export function ErrorState({ message, retry, retryLabel }: { message: string; retry?: () => void; retryLabel?: string }) {
+  const { t } = useTranslation()
+  return <div className="error-state" role="alert"><AlertCircle size={19} aria-hidden="true" /><p>{message}</p>{retry && <Button onClick={retry}>{retryLabel ?? t('Retry')}</Button>}</div>
 }
-export function Skeleton({ label = 'Loading…' }: { label?: string }) {
-  return <div className="skeleton-wrap" role="status" aria-label={label}><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>
+export function Skeleton({ label }: { label?: string }) {
+  const { t } = useTranslation()
+  return <div className="skeleton-wrap" role="status" aria-label={label ?? t('Loading…')}><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>
 }
 export function Modal({ open, onOpenChange, title, description, children, contentClassName }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: ReactNode; contentClassName?: string }) {
+  const { t } = useTranslation()
   const origin = useRef<{ element: Element | null; route: string }>()
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Portal><Dialog.Overlay className="dialog-overlay" />
@@ -54,7 +58,7 @@ export function Modal({ open, onOpenChange, title, description, children, conten
         }
       }}>
         <Dialog.Title className="dialog-title">{title}</Dialog.Title><Dialog.Description className="dialog-description">{description}</Dialog.Description>
-        <Dialog.Close asChild><Button size="icon" variant="ghost" className="dialog-close" aria-label="Close"><X size={18} /></Button></Dialog.Close>
+        <Dialog.Close asChild><Button size="icon" variant="ghost" className="dialog-close" aria-label={t('Close')}><X size={18} /></Button></Dialog.Close>
         {children}
       </Dialog.Content></Dialog.Portal>
   </Dialog.Root>

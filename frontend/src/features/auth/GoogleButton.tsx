@@ -30,27 +30,32 @@ declare global {
 }
 
 const SCRIPT = 'https://accounts.google.com/gsi/client'
+export const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
 let loading: Promise<void> | undefined
 
 function loadGoogle() {
   if (window.google?.accounts?.id) return Promise.resolve()
   if (!loading) {
     loading = new Promise<void>((resolve, reject) => {
-      const existing = document.querySelector<HTMLScriptElement>(`script[src="${SCRIPT}"]`)
-      const loaded = () => window.google?.accounts?.id ? resolve() : reject(new Error('Google Identity Services did not initialise.'))
-      if (existing) {
-        if (window.google?.accounts?.id) return resolve()
-        existing.addEventListener('load', loaded, { once: true })
-        existing.addEventListener('error', () => reject(new Error('Google Identity Services failed to load.')), { once: true })
-        return
-      }
       const script = document.createElement('script')
+      const fail = () => {
+        window.clearTimeout(timer)
+        script.remove()
+        reject(new Error('Google Identity Services failed to load.'))
+      }
+      const timer = window.setTimeout(fail, 15_000)
       script.src = SCRIPT
       script.async = true
-      script.defer = true
-      script.addEventListener('load', loaded, { once: true })
-      script.addEventListener('error', () => reject(new Error('Google Identity Services failed to load.')), { once: true })
+      script.onload = () => {
+        if (!window.google?.accounts?.id) { fail(); return }
+        window.clearTimeout(timer)
+        resolve()
+      }
+      script.onerror = fail
       document.head.appendChild(script)
+    }).catch((error) => {
+      loading = undefined
+      throw error
     })
   }
   return loading
@@ -61,20 +66,24 @@ function loadGoogle() {
  * it against Google's signing keys - the browser never handles a client secret. When VITE_GOOGLE_CLIENT_ID is not
  * configured (for example a local checkout without Google credentials) the button is simply absent.
  */
-export function GoogleButton({ onCredential, onFailure }: {
+export function GoogleButton({ onCredential, onFailure, disabled }: {
   onCredential: (credential: string) => void
   onFailure?: () => void
+  disabled: boolean
 }) {
   const { i18n, t } = useTranslation()
   const host = useRef<HTMLDivElement>(null)
   const callbacks = useRef({ onCredential, onFailure })
   callbacks.current = { onCredential, onFailure }
-  const [failed, setFailed] = useState(false)
-  const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim()
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => { if (host.current) host.current.inert = disabled }, [disabled])
 
   useEffect(() => {
-    if (!clientId || !host.current) return
+    if (!googleClientId) return
+    const clientId = googleClientId
     let cancelled = false
+    let observer: ResizeObserver | undefined
     void loadGoogle().then(() => {
       if (cancelled || !host.current || !window.google?.accounts?.id) return
       window.google.accounts.id.initialize({
@@ -85,22 +94,37 @@ export function GoogleButton({ onCredential, onFailure }: {
           else callbacks.current.onFailure?.()
         },
       })
-      host.current.replaceChildren()
-      window.google.accounts.id.renderButton(host.current, {
-        type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill',
-        logo_alignment: 'left', width: Math.min(400, Math.max(240, host.current.clientWidth)), locale: i18n.language,
+      const element = host.current
+      const render = () => {
+        element.replaceChildren()
+        window.google?.accounts.id.renderButton(element, {
+          type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'rectangular',
+          logo_alignment: 'left', width: Math.min(400, element.clientWidth), locale: i18n.language,
+        })
+      }
+      render()
+      let width = element.clientWidth
+      observer = new ResizeObserver(() => {
+        if (element.clientWidth === width) return
+        width = element.clientWidth
+        render()
       })
+      observer.observe(element)
+      setStatus('ready')
     }).catch(() => {
       if (cancelled) return
-      setFailed(true)
-      callbacks.current.onFailure?.()
+      setStatus('failed')
     })
-    return () => { cancelled = true }
-  }, [clientId, i18n.language])
+    return () => { cancelled = true; observer?.disconnect() }
+  }, [attempt, i18n.language])
 
-  if (!clientId || failed) return null
+  if (!googleClientId) return null
   return <div className="auth-google-wrap">
-    <span className="auth-divider"><span>{t('or continue with')}</span></span>
-    <div ref={host} className="auth-google" />
+    {status === 'loading' && <p className="muted" role="status">{t('Loading Google sign-in…')}</p>}
+    {status === 'failed' && <div className="error-state" role="alert">
+      <p>{t('Google sign-in couldn’t load.')}</p>
+      <button className="button button-secondary" type="button" onClick={() => { setStatus('loading'); setAttempt((value) => value + 1) }}>{t('Retry')}</button>
+    </div>}
+    <div ref={host} className="auth-google" hidden={status === 'failed'} />
   </div>
 }

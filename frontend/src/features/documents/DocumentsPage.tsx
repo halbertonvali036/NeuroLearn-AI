@@ -60,39 +60,39 @@ export default function DocumentsPage() {
     update((current) => ({ ...current, decks: [...current.decks, {
       id, name: selected.name.replace(/\.[^.]+$/, ''), cards: concepts.map((concept) => ({ id: newId(), front: `Explain ${concept.name}.`, back: concept.summary, due: day(), interval: 0 })),
     }] }))
-    notify('Demo flashcard deck created.')
+    notify(t('Demo flashcard deck created.'))
     navigate(`/app/flashcards?deck=${id}`)
   }
   return <>
-    <PageHeading title={t('Smart Documents')} description="Keep study notes in one place and explore demo summaries, concepts and practice." actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => { setError(''); setUpload(true) }}><Upload size={17} /> Add document</Button>} />
+    <PageHeading title={t('Smart Documents')} description={t('Keep study notes in one place and explore demo summaries, concepts and practice.')} actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => { setError(''); setUpload(true) }}><Upload size={17} /> {t('Add document')}</Button>} />
     <div className="split-layout document-layout">
-      <Panel title="Document library" subtitle="Local workspace materials">
-        {workspace.documents.length ? <div className="rows">{workspace.documents.map((doc) => <button className="row library-button" type="button" aria-pressed={selected?.id === doc.id} key={doc.id} onClick={() => setParams({ document: doc.id })}><span className="row-label"><span className="icon-box tone-violet"><FileText size={17} /></span><span><strong>{doc.name}</strong><small>{workspace.subjects.find((subject) => subject.id === doc.subjectId)?.name}</small></span></span><Pill>{doc.status}</Pill></button>)}</div> : <Empty title="No documents yet" description="Add a fictional PDF or text file to try the demo." />}
+      <Panel title={t('Document library')} subtitle={t('Local workspace materials')}>
+        {workspace.documents.length ? <div className="rows">{workspace.documents.map((doc) => <button className="row library-button" type="button" aria-pressed={selected?.id === doc.id} key={doc.id} onClick={() => setParams({ document: doc.id })}><span className="row-label"><span className="icon-box tone-violet"><FileText size={17} /></span><span><strong>{doc.name}</strong><small>{workspace.subjects.find((subject) => subject.id === doc.subjectId)?.name}</small></span></span><Pill>{t(doc.status)}</Pill></button>)}</div> : <Empty title={t('No documents yet')} description={t(workspace.subjects.length ? 'Add a fictional PDF or text file to try the demo.' : 'Create a subject before uploading.')} action={!workspace.subjects.length && <Button asChild><Link to="/app/subjects">{t('Manage subjects')}</Link></Button>} />}
       </Panel>
       {selected && <div className="stack">
-        <Panel title={selected.name} subtitle="Document preview" action={<Pill>{selected.kind}</Pill>}>
-          {selected.text || (preview?.id === selected.id && preview.text !== undefined) ? <pre className="document-preview">{selected.text || preview?.text}</pre> : preview?.id === selected.id && preview.url ? <Button asChild><a href={preview.url} target="_blank" rel="noreferrer">Open PDF preview</a></Button> : <Empty title="Original file preview unavailable" description="Uploaded file contents aren’t stored. Re-add the file to preview it again." />}
+        <Panel title={selected.name} subtitle={t('Document preview')} action={<Pill>{selected.kind}</Pill>}>
+          {selected.text || (preview?.id === selected.id && preview.text !== undefined) ? <pre className="document-preview">{selected.text || preview?.text}</pre> : preview?.id === selected.id && preview.url ? <Button asChild><a href={preview.url} target="_blank" rel="noreferrer">{t('Open PDF preview')}</a></Button> : <Empty title={t('Original file preview unavailable')} description={t('Uploaded file contents aren’t stored. Re-add the file to preview it again.')} />}
         </Panel>
-        <Panel title="Demo summary and concepts" subtitle="Generated from subject fixtures. File contents are not analyzed.">
-          {selected.status === 'processing' && processing.isPending ? <Skeleton label="Simulating document processing" /> : selected.status !== 'ready' ?
-            <ErrorState message="Processing was interrupted or failed." retry={() => { update((current) => ({ ...current, documents: current.documents.map((doc) => doc.id === selected.id ? { ...doc, status: 'processing' } : doc) })); processing.mutate(selected) }} /> : <>
+        <Panel title={t('Demo summary and concepts')} subtitle={t('Generated from subject fixtures. File contents are not analyzed.')}>
+          {selected.status === 'processing' && processing.isPending ? <Skeleton label={t('Simulating document processing')} /> : selected.status !== 'ready' ?
+            <ErrorState message={t('Processing was interrupted or failed.')} retry={() => { update((current) => ({ ...current, documents: current.documents.map((doc) => doc.id === selected.id ? { ...doc, status: 'processing' } : doc) })); processing.mutate(selected) }} /> : <>
             <p className="muted">{selected.summary}</p>
             <div className="actions">{concepts.map((concept) => <Button size="small" key={concept.id} asChild><Link to={`/app/map?subject=${concept.subjectId}&concept=${concept.id}`}>{concept.name}</Link></Button>)}</div>
             <div className="actions document-actions">
-              <Button variant="primary" asChild><Link to={`/app/tutor?document=${selected.id}`}><MessageSquare size={16} /> Ask document</Link></Button>
-              {concepts.length ? <Button asChild><Link to={`/app/exams?subject=${selected.subjectId}&mode=practice&document=${selected.id}`}><BookOpen size={16} /> Generate demo quiz</Link></Button> : <Button disabled><BookOpen size={16} /> Generate demo quiz</Button>}
-              <Button disabled={!concepts.length} onClick={createDeck}><Layers size={16} /> Generate flashcards</Button>
+              <Button variant="primary" asChild><Link to={`/app/tutor?document=${selected.id}`}><MessageSquare size={16} /> {t('Ask document')}</Link></Button>
+              {concepts.length ? <Button asChild><Link to={`/app/exams?subject=${selected.subjectId}&mode=practice&document=${selected.id}`}><BookOpen size={16} /> {t('Generate demo quiz')}</Link></Button> : <Button disabled><BookOpen size={16} /> {t('Generate demo quiz')}</Button>}
+              <Button disabled={!concepts.length} onClick={createDeck}><Layers size={16} /> {t('Generate flashcards')}</Button>
             </div>
           </>}
         </Panel>
       </div>}
     </div>
-    <Modal open={upload} onOpenChange={setUpload} title="Add a demo document" description="PDF or TXT, up to 5 MB. Use fictional files only. No file bytes are sent to a server or persisted.">
+    <Modal open={upload} onOpenChange={setUpload} title={t('Add a demo document')} description={t('PDF or TXT, up to 5 MB. Use fictional files only. No file bytes are sent to a server or persisted.')}>
       <form className="form-stack" onSubmit={(event) => void submit(event)}>
         <DocumentDrop paused={workspace.preferences.motion}/>
-        <label>Subject<select name="subject" required defaultValue={params.get('subject') ?? selected?.subjectId ?? workspace.subjects[0]?.id}>{workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
-        {error && <ErrorState message={error} />}
-        <Button variant="primary" type="submit"><Upload size={16} /> Run demo processing</Button>
+        <label>{t('Subject')}<select name="subject" required defaultValue={params.get('subject') ?? selected?.subjectId ?? workspace.subjects[0]?.id}>{workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
+         {error && <ErrorState message={t(error)} />}
+        <Button variant="primary" type="submit"><Upload size={16} /> {t('Run demo processing')}</Button>
       </form>
     </Modal>
   </>

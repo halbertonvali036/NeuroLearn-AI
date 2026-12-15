@@ -1,4 +1,3 @@
-import { motion, useReducedMotion } from 'framer-motion'
 import { Layers, Pencil, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -16,7 +15,6 @@ type Draft = GeneratedCard & { selected: boolean }
 export default function FlashcardsPage() {
   const { t } = useTranslation()
   const workspace = useWorkspace()
-  const reduced = useReducedMotion() || workspace.preferences.motion
   const { update, notify } = useApp()
   const [params, setParams] = useSearchParams()
   const deck = workspace.decks.find((item) => item.id === params.get('deck')) ?? workspace.decks[0]
@@ -121,59 +119,59 @@ export default function FlashcardsPage() {
     await run(async () => {
       await http.confirmFlashcards(deck.id, items)
       setDrafts(undefined)
-      notify(`${items.length} card${items.length === 1 ? '' : 's'} saved.`)
+      notify(items.length === 1 ? t('1 card saved.') : t('{{count}} cards saved.', { count: items.length }))
     })
   }
   return <>
-    <PageHeading title={t('Flashcards')} description="Review what’s due and space out the next review based on how well you remember." actions={<Button variant="primary" onClick={() => setEditor('deck')}><Plus size={17} /> New deck</Button>} />
+    <PageHeading title={t('Flashcards')} description={t('Review what’s due and space out the next review based on how well you remember.')} actions={<Button variant="primary" onClick={() => setEditor('deck')}><Plus size={17} /> {t('New deck')}</Button>} />
     <div className="split-layout document-layout">
-      <Panel title="Your decks">{workspace.decks.length ? <div className="rows">{workspace.decks.map((item) => <button key={item.id} type="button" className="row library-button" aria-pressed={item.id === deck?.id} onClick={() => { setQueue(undefined); setParams({ deck: item.id }) }}><span className="row-label"><Layers size={18} />{item.name}</span><Pill>{item.cards.length} cards</Pill></button>)}</div> : <Empty title="Create a deck to get started" />}</Panel>
-      {deck && <Panel title={deck.name} subtitle={`${due.length} due · ${deck.cards.length} total`} action={<div className="actions">
-        {backendMode && <Button size="small" onClick={() => setGenerateOpen(true)}><Sparkles size={15} /> Generate with AI</Button>}
-        <Button size="small" onClick={() => { setEditing(undefined); setEditor('card') }}><Plus size={15} /> Add card</Button>
+       <Panel title={t('Your decks')}>{workspace.decks.length ? <div className="rows">{workspace.decks.map((item) => <button key={item.id} type="button" className="row library-button" aria-pressed={item.id === deck?.id} onClick={() => { setQueue(undefined); setParams({ deck: item.id }) }}><span className="row-label"><Layers size={18} />{item.name}</span><Pill>{t('{{count}} cards', { count: item.cards.length })}</Pill></button>)}</div> : <Empty title={t('Create a deck to get started')} />}</Panel>
+       {deck && <Panel title={deck.name} subtitle={t('{{due}} due · {{total}} total', { due: due.length, total: deck.cards.length })} action={<div className="actions">
+        {backendMode && <Button size="small" onClick={() => setGenerateOpen(true)}><Sparkles size={15} /> {t('Generate with AI')}</Button>}
+        <Button size="small" onClick={() => { setEditing(undefined); setEditor('card') }}><Plus size={15} /> {t('Add card')}</Button>
       </div>}>
         {drafts ? <div className="stack">
-          <p className="muted">Review and edit before saving. Nothing here is saved yet.</p>
+          <p className="muted">{t('Review and edit before saving. Nothing here is saved yet.')}</p>
           {drafts.map((draft, draftIndex) => <div className="row" key={draftIndex}>
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <input type="checkbox" checked={draft.selected} onChange={(event) => updateDraft(draftIndex, { selected: event.target.checked })} />
               <span className="stack compact" style={{ flex: 1 }}>
-                <input value={draft.front} maxLength={180} onChange={(event) => updateDraft(draftIndex, { front: event.target.value })} aria-label="Card front" />
-                <textarea value={draft.back} maxLength={350} onChange={(event) => updateDraft(draftIndex, { back: event.target.value })} aria-label="Card back" />
+                <input value={draft.front} maxLength={180} onChange={(event) => updateDraft(draftIndex, { front: event.target.value })} aria-label={t('Card front')} />
+                <textarea value={draft.back} maxLength={350} onChange={(event) => updateDraft(draftIndex, { back: event.target.value })} aria-label={t('Card back')} />
               </span>
             </label>
           </div>)}
           <div className="actions">
-            <Button variant="primary" disabled={busy || !drafts.some((d) => d.selected)} onClick={() => void confirmDrafts()}>Save selected</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => setDrafts(undefined)}>Discard</Button>
+            <Button variant="primary" disabled={busy || !drafts.some((d) => d.selected)} onClick={() => void confirmDrafts()}>{t('Save selected')}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setDrafts(undefined)}>{t('Discard')}</Button>
           </div>
         </div> : queue ? reviewing ? <div className="stack">
-          <Progress value={Math.round(index / queue.length * 100)} label="Review progress" />
-          <motion.button type="button" className="review-card" onClick={() => setFlipped(!flipped)} aria-pressed={flipped} animate={{ rotateY: flipped && !reduced ? 180 : 0 }} transition={{ duration: reduced ? 0 : 0.38, ease: [.3, .7, .3, 1] }}>
-            <span className={flipped && !reduced ? 'flip-content' : undefined}><Mascot state="reading" paused={workspace.preferences.motion}/><small>{flipped ? 'ANSWER' : `CARD ${index + 1} OF ${queue.length}`}</small><strong>{flipped ? reviewing.back : reviewing.front}</strong><span>{flipped ? 'Show prompt' : 'Flip to reveal'}</span></span>
-          </motion.button>
-          <div className="actions">{ratings.map((rating) => <Button key={rating} variant={rating === 'Good' ? 'primary' : 'secondary'} disabled={!flipped || busy || (submission.current?.card === reviewing.id && submission.current.rating !== rating)} onClick={() => rate(rating)}>{rating}</Button>)}</div>
-          <Button variant="ghost" onClick={() => setQueue(undefined)}>End review</Button>
-        </div> : <Empty title="Review complete" description={backendMode ? 'Cards rated Again return after about ten minutes.' : 'Cards rated Again stay due today. Other cards now have a future due date.'} action={<Button onClick={() => setQueue(undefined)}>Back to deck</Button>} /> : <>
-          <Button variant="primary" disabled={busy || (!backendMode && !due.length)} onClick={() => void beginReview()}><RotateCcw size={16} /> Review due cards</Button>
-          {deck.cards.length ? <div className="rows">{deck.cards.map((card) => <div className="row" key={card.id}><div><strong>{card.front}</strong><p>{isDue(card) ? 'Due now' : `Due ${displayDay(card.due)}`}</p></div><Button size="icon" aria-label={`Edit card: ${card.front}`} onClick={() => { setEditing(card); setEditor('card') }}><Pencil size={16} /></Button></div>)}</div> : <Empty title="No cards yet" />}
+          <Progress value={Math.round(index / queue.length * 100)} label={t('Review progress')} />
+          <button type="button" className="review-card" onClick={() => setFlipped(!flipped)} aria-pressed={flipped}>
+            <span><Mascot state="reading" paused={workspace.preferences.motion}/><small>{flipped ? t('ANSWER') : t('CARD {{position}} OF {{total}}', { position: index + 1, total: queue.length })}</small><strong>{flipped ? reviewing.back : reviewing.front}</strong><span>{flipped ? t('Show prompt') : t('Flip to reveal')}</span></span>
+          </button>
+           <div className="actions">{ratings.map((rating) => <Button key={rating} variant={rating === 'Good' ? 'primary' : 'secondary'} disabled={!flipped || busy || (submission.current?.card === reviewing.id && submission.current.rating !== rating)} onClick={() => rate(rating)}>{t(rating)}</Button>)}</div>
+          <Button variant="ghost" onClick={() => setQueue(undefined)}>{t('End review')}</Button>
+        </div> : <Empty title={t('Review complete')} description={backendMode ? t('Cards rated Again return after about ten minutes.') : t('Cards rated Again stay due today. Other cards now have a future due date.')} action={<Button onClick={() => setQueue(undefined)}>{t('Back to deck')}</Button>} /> : <>
+          <Button variant="primary" disabled={busy || (!backendMode && !due.length)} onClick={() => void beginReview()}><RotateCcw size={16} /> {t('Review due cards')}</Button>
+           {deck.cards.length ? <div className="rows">{deck.cards.map((card) => <div className="row" key={card.id}><div><strong>{card.front}</strong><p>{isDue(card) ? t('Due now') : t('Due {{date}}', { date: displayDay(card.due) })}</p></div><Button size="icon" aria-label={t('Edit card: {{card}}', { card: card.front })} onClick={() => { setEditing(card); setEditor('card') }}><Pencil size={16} /></Button></div>)}</div> : <Empty title={t('No cards yet')} />}
         </>}
       </Panel>}
     </div>
-    <Modal open={!!editor} onOpenChange={(open) => { if (!open) setEditor(undefined) }} title={editor === 'deck' ? 'New deck' : editing ? 'Edit card' : 'Add card'} description="Keep each card focused on one idea.">
+    <Modal open={!!editor} onOpenChange={(open) => { if (!open) setEditor(undefined) }} title={editor === 'deck' ? t('New deck') : editing ? t('Edit card') : t('Add card')} description={t('Keep each card focused on one idea.')}>
       <form className="form-stack" onSubmit={save}>
-        {editor === 'deck' ? <label>Deck name<input name="name" required maxLength={65} /></label> : <><label>Front<textarea name="front" required maxLength={180} defaultValue={editing?.front} /></label><label>Back<textarea name="back" required maxLength={350} defaultValue={editing?.back} /></label></>}
-        <Button type="submit" variant="primary" disabled={busy}>Save {editor}</Button>
+        {editor === 'deck' ? <label>{t('Deck name')}<input name="name" required maxLength={65} /></label> : <><label>{t('Front')}<textarea name="front" required maxLength={180} defaultValue={editing?.front} /></label><label>{t('Back')}<textarea name="back" required maxLength={350} defaultValue={editing?.back} /></label></>}
+         <Button type="submit" variant="primary" disabled={busy}>{t(editor === 'deck' ? 'Save deck' : 'Save card')}</Button>
       </form>
     </Modal>
-    <Modal open={generateOpen} onOpenChange={setGenerateOpen} title="Generate flashcards with AI" description="Review and edit the generated cards before saving - nothing is added to the deck until you confirm.">
+    <Modal open={generateOpen} onOpenChange={setGenerateOpen} title={t('Generate flashcards with AI')} description={t('Review and edit the generated cards before saving - nothing is added to the deck until you confirm.')}>
       <form className="form-stack" onSubmit={generate}>
         <label>{t('How many cards?')}<input type="number" min={1} max={20} value={generateCount} onChange={(event) => setGenerateCount(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} /></label>
         <label>{t('Focus on a concept (optional)')}<select value={generateConceptId} onChange={(event) => setGenerateConceptId(event.target.value)}>
-          <option value="">Any concept</option>
+          <option value="">{t('Any concept')}</option>
           {workspace.concepts.map((concept) => <option key={concept.id} value={concept.id}>{concept.name}</option>)}
         </select></label>
-        <Button type="submit" variant="primary" disabled={busy}>Generate</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{t('Generate')}</Button>
       </form>
     </Modal>
   </>

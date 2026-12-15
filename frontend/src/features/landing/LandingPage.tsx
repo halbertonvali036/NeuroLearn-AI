@@ -5,8 +5,8 @@ import {
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ThemeToggle } from '../../app/Shell'
-import { languages, usePublicAppearance } from '../../app/preferences'
+import { ThemeToggle } from '../../components/ThemeToggle'
+import { languages, usePreferences, usePublicAppearance } from '../../app/preferences'
 import { useWorkspace } from '../../app/store'
 import { Brand } from '../../components/Brand'
 import { MascotStage } from '../../components/MascotStage'
@@ -89,11 +89,12 @@ const mapNodes = [
 const mapEdges: [string, string][] = [['conditionals', 'loops'], ['loops', 'functions'], ['functions', 'recursion'], ['loops', 'arrays'], ['arrays', 'algorithms']]
 
 function KnowledgeMapPreview() {
+  const { t } = useTranslation()
   const [active, setActive] = useState<string>()
   const connected = new Set(mapEdges.filter(([a, b]) => a === active || b === active).flat())
   const point = (id: string) => mapNodes.find((node) => node.id === id)!
-  return <div className="np-map-canvas" role="img" aria-label="Example concept map: conditionals leading to loops, functions, recursion, arrays and algorithms">
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="np-map-edges">
+  return <div className="np-map-canvas" role="group" aria-label={t('Example concept map: conditionals leading to loops, functions, recursion, arrays and algorithms')}>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="np-map-edges" aria-hidden="true">
       {mapEdges.map(([a, b]) => {
         const pa = point(a), pb = point(b)
         const on = active ? connected.has(a) && connected.has(b) : false
@@ -102,11 +103,12 @@ function KnowledgeMapPreview() {
     </svg>
     {mapNodes.map((node) => <button type="button" key={node.id} className={active === node.id || connected.has(node.id) ? 'np-map-node np-map-node-active' : 'np-map-node'}
       style={{ left: `${node.x}%`, top: `${node.y}%` }} onMouseEnter={() => setActive(node.id)} onFocus={() => setActive(node.id)}
-      onMouseLeave={() => setActive(undefined)} onBlur={() => setActive(undefined)}>{node.name}</button>)}
+      onMouseLeave={() => setActive(undefined)} onBlur={() => setActive(undefined)}>{t(node.name)}</button>)}
   </div>
 }
 
 function Preview() {
+  const { t } = useTranslation()
   const current = useWorkspace()
   const [sample] = useState(() => backendMode ? createFixture() : undefined)
   const workspace = sample ?? current
@@ -116,17 +118,17 @@ function Preview() {
   const cs = workspace.concepts.filter((concept) => concept.subjectId === 'cs')
   const node = cs.find((concept) => concept.id === active) ?? cs[0]
   return <div className="preview-frame" id="product-preview">
-    <div className="preview-top"><span><i /><i /><i /></span><span>NeuroLearn / Student workspace</span><Pill tone="violet">{backendMode ? 'FICTIONAL PREVIEW' : 'LIVE DEMO'}</Pill></div>
+    <div className="preview-top"><span><i /><i /><i /></span><span>{t('NeuroLearn / Student workspace')}</span><Pill tone="violet">{backendMode ? t('FICTIONAL PREVIEW') : t('LIVE DEMO')}</Pill></div>
     <div className="preview-body">
-      <div className="preview-sidebar"><div className="preview-label">WORKSPACE PREVIEW</div>{previewTabs.map(({ name, icon: Icon }) => <button type="button" aria-pressed={tab === name} key={name} onClick={() => setTab(name)}><Icon size={16} />{name}</button>)}</div>
+       <div className="preview-sidebar"><div className="preview-label">{t('WORKSPACE PREVIEW')}</div>{previewTabs.map(({ name, icon: Icon }) => <button type="button" aria-pressed={tab === name} key={name} onClick={() => setTab(name)}><Icon size={16} />{t(name)}</button>)}</div>
       <div className="preview-content">
-        <div className="between"><div><p className="eyebrow"><Code2 size={15} /> COMPUTER SCIENCE</p><h2>{tab}</h2></div><Link className="text-link" to={tab === 'Knowledge Map' ? '/app/map?subject=cs' : tab === 'Adaptive Exams' ? '/app/exams?subject=cs' : '/app/planner'}>{backendMode ? 'Open workspace' : 'Open in demo'} <ArrowRight size={14} className="diagonal-arrow" /></Link></div>
+         <div className="between"><div><p className="eyebrow"><Code2 size={15} /> {t('COMPUTER SCIENCE')}</p><h2>{t(tab)}</h2></div><Link className="text-link" to={tab === 'Knowledge Map' ? '/app/map?subject=cs' : tab === 'Adaptive Exams' ? '/app/exams?subject=cs' : '/app/planner'}>{backendMode ? t('Open workspace') : t('Open in demo')} <ArrowRight size={14} className="diagonal-arrow" /></Link></div>
         {tab === 'Knowledge Map' ? node ? <div className="preview-map">
           <div className="preview-network">
             {cs.slice(0, 6).map((concept) => <button type="button" key={concept.id} aria-pressed={node.id === concept.id} className={concept.mastery < 50 ? 'preview-node weak-node' : 'preview-node'} onClick={() => setActive(concept.id)}><i /><span>{concept.name}</span><strong>{concept.mastery}%</strong></button>)}
-          </div><div className="preview-detail"><Pill tone={node.mastery < 50 ? 'weak' : 'mastered'}>{node.mastery}% mastery</Pill><h3>{node.name}</h3><p>{node.summary}</p><Link className="text-link" to={`/app/map?subject=cs&concept=${node.id}`}>Explore concept <ArrowRight size={15} /></Link></div>
-        </div> : <p className="muted">Add Computer Science concepts in the workspace to preview mastery.</p> : tab === 'Adaptive Exams' ? <div className="preview-alternate"><ClipboardList size={27} /><div><h3>Programming foundations diagnostic</h3><p>Start at a difficulty you choose. The next question depends on the answer you give.</p><Progress value={metrics.subjects.find((subject) => subject.id === 'cs')?.mastery ?? 0} label="Current Computer Science mastery" /></div><Button asChild variant="primary"><Link to="/app/exams?subject=cs">Try the diagnostic <ArrowRight size={15} /></Link></Button></div> :
-          <div className="preview-alternate"><CalendarDays size={27} /><div><h3>Today’s study plan</h3><p>{metrics.dailyTasks.filter((task) => task.done).length} of {metrics.dailyTasks.length} tasks complete</p><Progress value={metrics.dailyTasks.length ? Math.round(metrics.dailyTasks.filter((task) => task.done).length / metrics.dailyTasks.length * 100) : 0} label="Daily plan progress" /></div><Button asChild variant="primary"><Link to="/app/planner">Open planner <ArrowRight size={15} /></Link></Button></div>}
+           </div><div className="preview-detail"><Pill tone={node.mastery < 50 ? 'weak' : 'mastered'}>{t('{{value}}% mastery', { value: node.mastery })}</Pill><h3>{node.name}</h3><p>{node.summary}</p><Link className="text-link" to={`/app/map?subject=cs&concept=${node.id}`}>{t('Explore concept')} <ArrowRight size={15} /></Link></div>
+        </div> : <p className="muted">{t('Add Computer Science concepts in the workspace to preview mastery.')}</p> : tab === 'Adaptive Exams' ? <div className="preview-alternate"><ClipboardList size={27} /><div><h3>{t('Programming foundations diagnostic')}</h3><p>{t('Start at a difficulty you choose. The next question depends on the answer you give.')}</p><Progress value={metrics.subjects.find((subject) => subject.id === 'cs')?.mastery ?? 0} label={t('Current Computer Science mastery')} /></div><Button asChild variant="primary"><Link to="/app/exams?subject=cs">{t('Try the diagnostic')} <ArrowRight size={15} /></Link></Button></div> :
+           <div className="preview-alternate"><CalendarDays size={27} /><div><h3>{t('Today’s study plan')}</h3><p>{t('{{done}} of {{total}} tasks complete', { done: metrics.dailyTasks.filter((task) => task.done).length, total: metrics.dailyTasks.length })}</p><Progress value={metrics.dailyTasks.length ? Math.round(metrics.dailyTasks.filter((task) => task.done).length / metrics.dailyTasks.length * 100) : 0} label={t('Daily plan progress')} /></div><Button asChild variant="primary"><Link to="/app/planner">{t('Open planner')} <ArrowRight size={15} /></Link></Button></div>}
       </div>
     </div>
   </div>
@@ -134,9 +136,10 @@ function Preview() {
 
 export default function LandingPage() {
   const { t } = useTranslation()
-  const { preferences: publicPrefs, set: setPublicPrefs } = usePublicAppearance()
-  const workspace = useWorkspace()
-  const paused = backendMode ? publicPrefs.motion : workspace.preferences.motion
+  const publicAppearance = usePublicAppearance()
+  const demoAppearance = usePreferences()
+  const { preferences: publicPrefs, set: setPublicPrefs } = backendMode ? publicAppearance : demoAppearance
+  const paused = publicPrefs.motion
   const [heroPose, setHeroPose] = useState<'greeting' | 'idle'>('greeting')
   const [heroGlow, setHeroGlow] = useState(false)
   useEffect(() => {
@@ -146,7 +149,7 @@ export default function LandingPage() {
   const workflow = useReveal<HTMLOListElement>()
   return <div className="public-shell landing np-landing">
     <a className="skip-link" href="#landing-content">{t('Skip to content')}</a>
-    <header className="public-header np-nav"><Brand /><nav aria-label="Public navigation" className="public-nav"><a href="#how-it-works">{t('How it works')}</a><a href="#features">{t('Features')}</a><a href="#showcase">{t('AI Tutor')}</a><a href="#accessibility">{t('Accessibility')}</a><a href="#faq">{t('FAQ')}</a></nav><div className="actions"><label className="auth-language np-nav-language"><Languages size={17} aria-hidden="true"/><span className="sr-only">{t('Language')}</span>
+    <header className="public-header np-nav"><Brand /><nav aria-label={t('Public navigation')} className="public-nav"><a href="#how-it-works">{t('How it works')}</a><a href="#features">{t('Features')}</a><a href="#showcase">{t('AI Tutor')}</a><a href="#accessibility">{t('Accessibility')}</a><a href="#faq">{t('FAQ')}</a></nav><div className="actions"><label className="auth-language np-nav-language"><Languages size={17} aria-hidden="true"/><span className="sr-only">{t('Language')}</span>
           <select value={publicPrefs.language} onChange={(event) => setPublicPrefs({ language: event.target.value as Language })}>
             {languages.map(({ code }) => <option key={code} value={code}>{code.toUpperCase()}</option>)}
           </select>
@@ -173,7 +176,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="np-strip" aria-label="Platform capabilities">
+      <section className="np-strip" aria-label={t('Platform capabilities')}>
         <div className="np-strip-track">{[...capabilityStrip, ...capabilityStrip].map((item, index) => <span key={index}>{item === 'EN · AZ · TR' ? item : t(item)}</span>)}</div>
       </section>
 
@@ -248,7 +251,7 @@ export default function LandingPage() {
         <Button asChild><Link to="/app/accessibility">{t('Explore accessibility')} <ArrowRight size={17} /></Link></Button>
       </Reveal>
 
-      <Reveal as="section" className="landing-section" aria-label="Platform preview"><div className="section-intro"><p className="eyebrow">{t('ACTUAL PLATFORM PREVIEW')}</p><h2>{t('Not a mockup - the real interface.')}</h2></div><Preview /></Reveal>
+      <Reveal as="section" className="landing-section" aria-label={t('Platform preview')}><div className="section-intro"><p className="eyebrow">{t('ACTUAL PLATFORM PREVIEW')}</p><h2>{t('Not a mockup - the real interface.')}</h2></div><Preview /></Reveal>
 
       <Reveal as="section" className="landing-section np-faq" id="faq">
         <div className="section-intro"><p className="eyebrow">{t('FAQ')}</p><h2>{t('Before you ask.')}</h2></div>

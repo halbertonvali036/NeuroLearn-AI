@@ -140,43 +140,43 @@ export default function RealTutorPage() {
     <PageHeading title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Student workspace')}</Pill>} />
     <div className="tutor-layout">
       <Panel title={t('Conversations')} action={<Button size="icon" aria-label={t('New conversation')} disabled={busy} onClick={() => selectConversation('')}><Plus size={17} /></Button>}>
-        {conversations.isPending ? <Skeleton label="Loading conversations" /> : conversations.isError
-          ? <ErrorState message="Could not load your conversations." retry={() => void conversations.refetch()} />
-          : !conversations.data?.length ? <p className="muted">New chats appear here.</p>
+        {conversations.isPending ? <Skeleton label={t('Loading conversations')} /> : conversations.isError
+          ? <ErrorState message={t('Could not load your conversations.')} retry={() => void conversations.refetch()} />
+          : !conversations.data?.length ? <p className="muted">{t('New chats appear here.')}</p>
           : <div className="stack compact">{conversations.data.map((item) => renaming === item.id
               ? <form key={item.id} className="composer" onSubmit={(event) => { event.preventDefault(); void renameConversation(item.id, new FormData(event.currentTarget).get('title') as string) }}>
                   <input name="title" defaultValue={item.title} maxLength={90} autoFocus />
-                  <Button type="submit" size="icon" aria-label="Save title"><Pencil size={14} /></Button>
+                  <Button type="submit" size="icon" aria-label={t('Save title')}><Pencil size={14} /></Button>
                 </form>
               : <div key={item.id} className="row" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Button className="history-link" disabled={busy} variant={item.id === conversationId ? 'primary' : 'ghost'} onClick={() => selectConversation(item.id)}><MessageSquare size={15} /><span>{item.title}</span></Button>
-                  <Button size="icon" variant="ghost" aria-label="Rename" onClick={() => setRenaming(item.id)}><Pencil size={14} /></Button>
-                  <Button size="icon" variant="ghost" aria-label="Delete" disabled={busy} onClick={() => void deleteConversation(item.id)}><Trash2 size={14} /></Button>
+                  <Button size="icon" variant="ghost" aria-label={t('Rename')} onClick={() => setRenaming(item.id)}><Pencil size={14} /></Button>
+                  <Button size="icon" variant="ghost" aria-label={t('Delete')} disabled={busy} onClick={() => void deleteConversation(item.id)}><Trash2 size={14} /></Button>
                 </div>)}</div>}
       </Panel>
       <Panel className="tutor-panel">
         <div className="form-grid tutor-filters">
-          <label>{t('Subject')}<select value={subjectId} onChange={(event) => { setSubject(event.target.value); setConcept(''); setDocument('') }}><option value="">General study</option>{workspace.subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>{t('Concept')}<select value={conceptId} onChange={(event) => setConcept(event.target.value)}><option value="">No specific concept</option>{workspace.concepts.filter((item) => item.subjectId === subjectId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>{t('Document')}<select value={documentId} onChange={(event) => { const item = workspace.documents.find((doc) => doc.id === event.target.value); setDocument(event.target.value); if (item && item.subjectId !== subjectId) { setSubject(item.subjectId); setConcept('') } }}><option value="">No document</option>{workspace.documents.filter((doc) => !subjectId || doc.subjectId === subjectId).map((doc) => <option key={doc.id} value={doc.id}>{doc.name} ({doc.status})</option>)}</select></label>
+          <label>{t('Subject')}<select value={subjectId} onChange={(event) => { setSubject(event.target.value); setConcept(''); setDocument('') }}><option value="">{t('General study')}</option>{workspace.subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>{t('Concept')}<select value={conceptId} onChange={(event) => setConcept(event.target.value)}><option value="">{t('No specific concept')}</option>{workspace.concepts.filter((item) => item.subjectId === subjectId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>{t('Document')}<select value={documentId} onChange={(event) => { const item = workspace.documents.find((doc) => doc.id === event.target.value); setDocument(event.target.value); if (item && item.subjectId !== subjectId) { setSubject(item.subjectId); setConcept('') } }}><option value="">{t('No document')}</option>{workspace.documents.filter((doc) => !subjectId || doc.subjectId === subjectId).map((doc) => <option key={doc.id} value={doc.id}>{doc.name} ({doc.status})</option>)}</select></label>
         </div>
-        {unavailable && <ErrorState message="This document is not ready for tutoring yet. Select a ready document or continue without one." retry={() => setDocument('')} />}
+        {unavailable && <ErrorState message={t('This document is not ready for tutoring yet. Select a ready document or continue without one.')} retry={() => setDocument('')} />}
         <div className="conversation" aria-live="polite">
           {hasEarlier && <Button size="small" variant="ghost" disabled={messages.isFetching} onClick={() => setMessageOffset((offset) => offset + 50)}>{t('Load earlier messages')}</Button>}
           {!conversationId && !live
-            ? <div className="tutor-welcome"><span className="tutor-mascot"><Mascot state="greeting" paused={workspace.preferences.motion}/></span><h2>{concept ? `Let’s work through ${concept.name}` : 'What are you working on?'}</h2><p>Ask a question to get a hint or work through a concept with your configured AI provider.</p><div className="actions"><Button size="small" onClick={() => void send(concept ? `Help me with ${concept.name}` : 'How can I break down a difficult topic?')}>Give me a starting hint</Button></div></div>
-            : messages.isPending ? <Skeleton label="Loading conversation" />
-            : messages.isError ? <ErrorState message="Could not load this conversation." retry={() => void messages.refetch()} />
+            ? <div className="tutor-welcome"><span className="tutor-mascot"><Mascot state="greeting" paused={workspace.preferences.motion}/></span><h2>{concept ? `Let’s work through ${concept.name}` : t('What are you working on?')}</h2><p>{t('Ask a question to get a hint or work through a concept with your configured AI provider.')}</p><div className="actions"><Button size="small" onClick={() => void send(concept ? `Help me with ${concept.name}` : 'How can I break down a difficult topic?')}>{t('Give me a starting hint')}</Button></div></div>
+            : messages.isPending ? <Skeleton label={t('Loading conversation')} />
+            : messages.isError ? <ErrorState message={t('Could not load this conversation.')} retry={() => void messages.refetch()} />
             : <>{items.map((item) => item.role === 'user'
                 ? <p className="user-message" key={item.id}>{item.text}</p>
-                : <article className="chat-turn" key={item.id}><div className="tutor-message"><span className="icon-box tone-violet"><Sparkles size={16} /></span><div><strong>NeuroLearn Tutor</strong><TutorMarkdown>{item.text}</TutorMarkdown>
+                : <article className="chat-turn" key={item.id}><div className="tutor-message"><span className="icon-box tone-violet"><Sparkles size={16} /></span><div><strong>{t('NeuroLearn Tutor')}</strong><TutorMarkdown>{item.text}</TutorMarkdown>
                   </div></div></article>)}</>}
           {live && <article className="chat-turn">
             <p className="user-message">{live.userText}</p>
-            <div className="tutor-message"><span className="tutor-mascot"><Mascot state={live.status === 'error' ? 'error' : live.status === 'stopped' ? 'idle' : 'thinking'} paused={workspace.preferences.motion}/></span><div><strong>NeuroLearn Tutor</strong>
+            <div className="tutor-message"><span className="tutor-mascot"><Mascot state={live.status === 'error' ? 'error' : live.status === 'stopped' ? 'idle' : 'thinking'} paused={workspace.preferences.motion}/></span><div><strong>{t('NeuroLearn Tutor')}</strong>
               {live.status === 'error'
                 ? <ErrorState message={live.errorMessage ?? 'The AI tutor is temporarily unavailable.'} retry={retry} />
-                : <><TutorMarkdown>{live.streamingText}</TutorMarkdown>{live.status === 'streaming' && <span className="muted">{live.streamingText ? '…' : 'Thinking…'}</span>}{live.status === 'stopped' && <p className="muted">Generation stopped.</p>}</>}
+                : <><TutorMarkdown>{live.streamingText}</TutorMarkdown>{live.status === 'streaming' && <span className="muted">{live.streamingText ? '…' : t('Thinking…')}</span>}{live.status === 'stopped' && <p className="muted">{t('Generation stopped.')}</p>}</>}
               {live.citations?.map((citation) => {
                 const sourceDoc = workspace.documents.find((doc) => doc.id === citation.documentId)
                 return <Link key={citation.chunkId} className="citation" to={`/app/documents?document=${citation.documentId}`}>
@@ -187,8 +187,8 @@ export default function RealTutorPage() {
           </article>}
         </div>
         <form className="composer" onSubmit={submit}>
-          <label className="sr-only" htmlFor="tutor-message">Ask the tutor</label>
-          <textarea id="tutor-message" rows={1} placeholder="Ask about a concept…" value={message} maxLength={1000} disabled={busy} onChange={(event) => setMessage(event.target.value)}
+          <label className="sr-only" htmlFor="tutor-message">{t('Ask the tutor')}</label>
+          <textarea id="tutor-message" rows={1} placeholder={t('Ask about a concept…')} value={message} maxLength={1000} disabled={busy} onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
@@ -196,8 +196,8 @@ export default function RealTutorPage() {
               }
             }}/>
           {busy && live?.status === 'streaming'
-            ? <Button type="button" variant="danger" aria-label="Stop generating" onClick={stop}><Square size={16} /></Button>
-            : <Button type="submit" variant="primary" disabled={!message.trim() || unavailable || busy} aria-label="Send question"><Send size={17} /></Button>}
+            ? <Button type="button" variant="danger" aria-label={t('Stop generating')} onClick={stop}><Square size={16} /></Button>
+            : <Button type="submit" variant="primary" disabled={!message.trim() || unavailable || busy} aria-label={t('Send question')}><Send size={17} /></Button>}
         </form>
       </Panel>
     </div>

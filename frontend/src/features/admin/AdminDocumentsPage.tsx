@@ -33,8 +33,8 @@ export default function AdminDocumentsPage() {
           </AdminPanel>
           <AdminPanel title={t('Text pipeline')}>
             <dl className="admin-metrics">
-              <div><dt>Sections</dt><dd>{number(documents.data.sections)}</dd></div>
-              <div><dt>Chunks</dt><dd>{number(documents.data.chunks)}</dd></div>
+              <div><dt>{t('Sections')}</dt><dd>{number(documents.data.sections)}</dd></div>
+              <div><dt>{t('Chunks')}</dt><dd>{number(documents.data.chunks)}</dd></div>
               <div><dt>{t('Embedded chunks')}</dt><dd>{number(documents.data.embeddedChunks)}</dd></div>
             </dl>
           </AdminPanel>
@@ -43,7 +43,7 @@ export default function AdminDocumentsPage() {
               <div><dt>{t('Subjects')}</dt><dd>{number(documents.data.subjects)}</dd></div>
               <div><dt>{t('Concepts')}</dt><dd>{number(documents.data.concepts)}</dd></div>
               <div><dt>{t('Decks')}</dt><dd>{number(documents.data.decks)}</dd></div>
-              <div><dt>Cards</dt><dd>{number(documents.data.cards)}</dd></div>
+              <div><dt>{t('Cards')}</dt><dd>{number(documents.data.cards)}</dd></div>
               <div><dt>{t('Assessments taken')}</dt><dd>{number(documents.data.assessmentsTaken)}</dd></div>
             </dl>
           </AdminPanel>

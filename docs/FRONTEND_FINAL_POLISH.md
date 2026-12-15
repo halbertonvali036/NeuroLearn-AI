@@ -1,11 +1,46 @@
 # Frontend Final Polish — Audit & Refinement
 
 Branch: `feature/frontend-final-polish` (isolated worktree `NeuroLearn-FrontendPolish`, branched from `origin/main` @ `35decef`).
-Status: **awaiting visual approval — not merged, not deployed.**
+Status: **visual direction approved at `60b8b3d`; final completion is on the feature branch for Claude’s integration.**
 
-This pass refines the existing design system instead of rebuilding it. The mascot, galaxy sidebar, three purple energy trails, starfield, landing hero, 404 page and light/dark themes are intact. No authentication logic, API contract, database schema, security configuration, backend code or deployment setting was touched.
+The mascot, Galaxy sidebar, three purple energy trails, starfield, landing hero, animated 404, and light/dark themes retain their approved design. `origin/main` at `b3c7206` was merged into the feature branch, bringing in Claude’s authentication and security changes. Subsequent work on this branch is frontend code, browser tests, and this report.
+
+## Final completion — December 16, 2026
+
+| Area | Result |
+| --- | --- |
+| Authentication | Uses Claude’s `/api/v1/auth/config` flags. Registration and recovery forms wait for confirmed availability; unavailable actions get an explanation, and a previously issued reset link can still be used. Password sign-in remains available while the options request is pending or fails. |
+| Google Sign-In | The official GIS button loads only when both the API and the build enable it. The SDK can be retried on failure, the button fits the mobile form, and request errors are shown even when the email form is absent. Playwright checks the frontend’s credential exchange and workspace handoff using intercepted GIS and local API sessions. |
+| Slow startup | Sign-in, auth configuration, and workspace/admin session restoration show progress. After four seconds the UI explains that an idle server may be starting up; auth requests have a 90-second timeout and a recoverable error. Confirmed with a delayed API response, without contacting Render. |
+| Localization | Added AZ/TR interface copy for Documents, Tutor, Exams, Knowledge Map, Planner, Flashcards, Focus, Analytics, Teacher demo, Settings, Accessibility, and Admin. Localized common dialogs, notices, and dynamic labels. Demo language selection now applies from the landing page into the workspace. The reading sample follows the selected language and reports when no matching browser voice is installed. User files, names, recorded learning content, and unlocalized backend problem details remain in the source language. |
+| Administration | Aligned panels, toolbars, forms and dialogs with the shared surfaces, borders and spacing. The mobile drawer removes background controls from keyboard navigation, closes on Escape and restores focus. AI usage shows a compact empty state when there are no data points. Verified with a locally provisioned SuperAdmin on disposable PostgreSQL. |
+| Loading, empty and error states | Reviewed both demo and real entry flows. Fixed Planner showing empty days while its request was pending or failed, and removed the empty Knowledge Map legend. Real-mode tests cover auth options, reset links, admin routing, empty AI usage and recoverable request failures. |
+| Bundle | Production JS entry went from **535.27 kB / 177.96 kB gzip** to **409.57 kB / 135.31 kB gzip**. The workspace shell, individual admin pages, and AZ/TR catalog load on demand. Recharts stays in a feature-only chunk (411.41 kB / 116.53 kB gzip). Replaced Framer Motion’s single card-flip use with reduced-motion-aware CSS. Simplified the demo form and removed React Hook Form, its resolver, and Zod; the demo auth chunk dropped from **124.50 kB to 3.68 kB**. The >500 kB Vite warning is gone. |
+
+The demo responsive suite covers 375, 390, 768, 1024, 1440 and 1920 px, and the signed-in Admin layout was checked for page overflow at all six widths. Tests also cover both themes, reduced motion, focus return, and the mobile AZ/TR interface. Updated Admin captures are in `%LOCALAPPDATA%\Temp\opencode\neuro-frontend-completion\screenshots` (`admin-overview-light.jpg`, `admin-users-dark.jpg`, `admin-mobile-drawer.jpg`).
+
+### Final verification
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` and `npm run lint` | Passed |
+| `npm test` | 10 passed |
+| `npm run build` | Passed, no chunk-size warning |
+| `npm run test:browser` | 22 passed |
+| `npm run test:real` | 19 passed against a local .NET API and disposable PostgreSQL 17, including both Admin tests and the Google client contract tests |
+| Production preview | Confirmed that the English landing page does not request the shell, charts, admin, or translation JS; selecting Turkish loads the catalog, and entering the workspace loads the shell |
+
+### Claude’s integration handoff
+
+- **Hosted Google and email delivery still need live verification.** Check that the Vercel `VITE_GOOGLE_CLIENT_ID` and Render `Google__ClientId` match and that Google authorizes the exact deployed origin. The upstream Vercel policy allows the Google script and iframe but omits `https://accounts.google.com/gsi/style` from `style-src`. [Google’s GIS setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy) documents that stylesheet source; include it in the deployment review and verify the popup, cookie-backed session refresh, and sign-out in a hosted browser. This branch does not change the hosting policy or Vercel/Render configuration.
+- **The real Teacher Portal remains unconnected.** The demo is localized; the real route shows a clear unavailable state. Connecting classroom membership, assignments, and assessment workflows is separate from the presentation and auth integration in this pass.
+- The local suite uses the actual API and a disposable database for session, admin, and persistence checks. Google’s production consent flow, email delivery, and hosting configuration cannot be established by local browser fixtures.
 
 ---
+
+## Initial visual audit (approved at `60b8b3d`)
+
+The sections below record the first visual pass. The completion results above supersede its original Admin, auth, and localization limitations.
 
 ## 1. Method
 

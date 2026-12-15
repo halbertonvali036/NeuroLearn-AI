@@ -40,25 +40,23 @@ export default function AdminAiPage() {
         </div>
 
         <AdminPanel title={t('Daily volume')} subtitle={`${t('Requests in range')}: ${number(usage.data.totalRequests)} · ${t('Configuration limit')}: ${number(usage.data.activeConfigDailyLimit)} ${t('requests per user per day')}`}>
-          <div className="admin-chart">
-            {usage.data.byDay.length === 0 ? <p className="admin-muted">{t('No data yet')}</p> : <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-              <AreaChart data={usage.data.byDay} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+           {usage.data.byDay.length === 0 ? <p className="admin-muted">{t('No data yet')}</p> : <div className="admin-chart"><ResponsiveContainer width="100%" height="100%" minWidth={0}>
+               <AreaChart data={usage.data.byDay} accessibilityLayer margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
                 <defs><linearGradient id="admin-ai-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart)" stopOpacity={0.35} /><stop offset="100%" stopColor="var(--chart)" stopOpacity={0.02} /></linearGradient></defs>
                 <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5" />
                 <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} minTickGap={18} />
                 <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} allowDecimals={false} />
-                <Tooltip cursor={{ stroke: 'var(--border-highlight)', strokeDasharray: '3 4' }} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, color: 'var(--text)', boxShadow: '0 18px 40px #08051066' }} />
+                 <Tooltip cursor={{ stroke: 'var(--border-highlight)', strokeDasharray: '3 4' }} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)' }} />
                 <Area type="monotone" dataKey="requests" stroke="var(--chart)" fill="url(#admin-ai-fill)" strokeWidth={2} name={t('Requests in range')} isAnimationActive={!reducedMotion} animationDuration={760} animationEasing="ease-out" />
                 <Area type="monotone" dataKey="failed" stroke="var(--red)" fill="transparent" strokeWidth={1.5} name={t('Failed')} isAnimationActive={!reducedMotion} animationDuration={900} animationEasing="ease-out" />
               </AreaChart>
-            </ResponsiveContainer>}
-          </div>
+             </ResponsiveContainer></div>}
         </AdminPanel>
 
         <div className="admin-stack">
           <AdminPanel title={t('Usage by model')}>
             <div className="admin-table-wrap"><table className="admin-table compact">
-              <thead><tr><th>{t('Role')}</th><th>{t('Requests in range')}</th><th>{t('Failed')}</th><th>{t('Input tokens')}</th><th>{t('Output tokens')}</th></tr></thead>
+               <thead><tr><th>{t('Model')}</th><th>{t('Requests in range')}</th><th>{t('Failed')}</th><th>{t('Input tokens')}</th><th>{t('Output tokens')}</th></tr></thead>
               <tbody>{usage.data.byModel.map((row) => <tr key={`${row.provider}-${row.model}`}>
                 <td><strong>{row.provider}</strong><span className="admin-table-note">{row.model}</span></td>
                 <td>{number(row.requests)}</td><td>{number(row.failed)}</td><td>{number(row.inputTokens)}</td><td>{number(row.outputTokens)}</td>

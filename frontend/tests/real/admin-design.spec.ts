@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { capturePhase5 } from '../phase5Artifacts'
 
 /**
  * Visual/interaction contract for the premium administration shell.
@@ -13,6 +14,9 @@ const password = process.env.ADMIN_TEST_PASSWORD
 const heading = "Oops! This page doesn't exist."
 
 async function signIn(page: import('@playwright/test').Page) {
+  await page.route('**/api/v1/auth/config', (route) => route.fulfill({
+    json: { googleSignIn: false, emailRegistration: true, passwordRecovery: false },
+  }))
   await page.goto('/auth/login')
   await page.getByLabel('Email').fill(email!)
   await page.getByLabel('Password', { exact: true }).fill(password!)
@@ -33,13 +37,14 @@ test.describe('premium administration design', () => {
     await expect(page.locator('.admin-nav-link')).toHaveCount(11)
     await expect(page.locator('.admin-nav-active')).toHaveText('Overview')
     await expect(page.locator('.admin-stat').first()).toBeVisible()
+    await capturePhase5(page, 'admin-overview-light', true)
 
     // Route changes replay a short entrance animation instead of remounting
     // the whole shell.
     await page.getByRole('link', { name: 'Users', exact: true }).click()
     await expect(page).toHaveURL(/\/admin\/users$/)
     const view = page.locator('.admin-view')
-    expect(await view.evaluate((node) => getComputedStyle(node).animationName)).toBe('admin-view-in')
+    await expect(view).toHaveCSS('animation-name', 'admin-view-in')
 
     // Tables, filters and the account dialog keep their functionality.
     await expect(page.locator('.admin-table')).toBeVisible()
@@ -54,6 +59,7 @@ test.describe('premium administration design', () => {
     await page.getByRole('button', { name: 'Theme', exact: true }).click()
     await expect(page.locator('html')).toHaveClass(/dark/)
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#080510')
+    await capturePhase5(page, 'admin-users-dark', true)
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(page.locator('html')).toHaveClass(/dark/)
     await page.getByRole('button', { name: 'Theme', exact: true }).click()
@@ -64,8 +70,17 @@ test.describe('premium administration design', () => {
     await page.locator('.admin-language select').selectOption('az')
     await expect(page.locator('html')).toHaveAttribute('lang', 'az')
 
-    // The AI page renders its real chart inside the premium surface.
+    // Verify the empty state with real data before testing the chart with sample points.
     await page.goto('/admin/ai')
+    await expect(page.getByRole('heading', { name: 'Gündəlik həcm' })).toBeVisible()
+    const usage = page.locator('.admin-panel').filter({ has: page.getByRole('heading', { name: 'Gündəlik həcm' }) })
+    await expect(usage.locator('.admin-chart').or(usage.getByText('Hələ məlumat yoxdur'))).toBeVisible()
+    await page.route('**/api/v1/admin/ai/usage?*', async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      await route.fulfill({ response, json: { ...data, byDay: [{ date: '2026-12-15', requests: 4, failed: 1 }, { date: '2026-12-16', requests: 5, failed: 0 }] } })
+    })
+    await page.reload()
     await expect(page.locator('.recharts-surface').first()).toBeVisible()
     await expect(page.locator('.admin-chart')).toBeVisible()
   })
@@ -79,9 +94,15 @@ test.describe('premium administration design', () => {
     await expect(page.locator('.admin-sidebar')).toHaveClass(/admin-sidebar-open/)
     // The open drawer drops the off-canvas translate entirely.
     await expect.poll(() => page.locator('.admin-sidebar').evaluate((node) => getComputedStyle(node).transform)).toBe('none')
-    await page.locator('.admin-sidebar-close').click()
+    await capturePhase5(page, 'admin-mobile-drawer')
+    await page.keyboard.press('Escape')
     await expect(page.locator('.admin-sidebar')).not.toHaveClass(/admin-sidebar-open/)
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toBeFocused()
+    for (const width of [375, 390, 768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/admin/users')

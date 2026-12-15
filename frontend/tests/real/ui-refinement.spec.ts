@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
+// These tests exercise preferences and real account persistence. Use known capabilities
+// so their page reloads do not consume the local API's shared per-IP auth quota.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/config', (route) => route.fulfill({
+    json: { googleSignIn: false, emailRegistration: true, passwordRecovery: false },
+  }))
+})
+
 test('Settings page preferences persist across reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/auth/register')

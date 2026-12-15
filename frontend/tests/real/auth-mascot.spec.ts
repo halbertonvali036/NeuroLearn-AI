@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { capturePhase5 } from '../phase5Artifacts'
 
+test.beforeEach(({ page }) => enableTestEmail(page))
+
 test('real auth keeps a single articulated mascot across forms and reacts to the login outcome', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/auth/login')
@@ -99,23 +101,6 @@ test('mobile and reduced-motion auth keep a usable form and a static privacy pos
   // No manual reduced-motion toggle on this page anymore - prefers-reduced-motion (emulated above) is the only
   // signal, and the mascot's data-active="false" already confirmed it's honored automatically.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  await page.getByRole('link', { name: 'Forgot password?' }).click()
-  // The reset view is the same route component, so wait for it to render before
-  // touching the form; otherwise fill() can land on the previous view's input,
-  // which the route swap then throws away.
-  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
-  // Registered before fill(), not immediately before click(): the local backend answers this request in well
-  // under a millisecond (no I/O - an immediate 503 when email delivery isn't configured), which can otherwise
-  // race Playwright's own listener-registration round trip and miss the response entirely.
-  const recovery = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/forgot-password'))
-  await page.getByLabel('Email').fill(`${randomUUID()}@example.test`)
-  await page.getByRole('button', { name: 'Request reset' }).click()
-  const outcome = await recovery
-  if (outcome.status() === 202) await expect(page.locator('.auth-form [role="status"]')).toBeVisible()
-  else {
-    expect(outcome.status()).toBe(503)
-    await expect(page.getByRole('alert')).toContainText('Password reset email delivery is not configured')
-  }
   await page.goto('/auth/reset#email=student%40example.test&token=invalid')
   await expect(page.getByLabel('Email')).toHaveValue('student@example.test')
   await expect(page).toHaveURL(/\/auth\/reset$/)
@@ -165,7 +150,7 @@ test('an unverified login can request a new code and shows the server cooldown',
   await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible()
   await page.getByLabel('Verification code').fill('001234')
   await page.getByRole('button', { name: 'Resend code', exact: true }).click()
-  await expect(page.locator('.auth-form [role="status"]')).toContainText('check your email for a code')
+  await expect(page.getByText('If this address needs verification, check your email for a code.')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Resend code in (40|3\d)s/ })).toBeDisabled()
   await expect(page.getByLabel('Verification code')).toBeEmpty()
 })
@@ -188,7 +173,7 @@ test('password recovery handles an incomplete link and shows success after reset
   await page.getByRole('link', { name: 'Request a new reset link' }).click()
   await page.getByLabel('Email').fill(email)
   await page.getByRole('button', { name: 'Request reset' }).click()
-  await expect(page.locator('.auth-form [role="status"]')).toContainText('If the account is eligible')
+  await expect(page.getByText('If your account is eligible, you’ll receive a password reset link.')).toBeVisible()
   await page.goto(`/auth/reset#email=${encodeURIComponent(email)}&token=${token}`)
   await expect(page.getByLabel('Email')).toHaveValue(email)
   await expect(page.getByLabel('Email')).not.toBeEditable()
@@ -196,8 +181,14 @@ test('password recovery handles an incomplete link and shows success after reset
   await page.getByLabel('New password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Set new password' }).click()
   await expect(page).toHaveURL(/\/auth\/login$/)
-  await expect(page.locator('.auth-form [role="status"]')).toContainText('Password updated.')
+  await expect(page.getByText('Password updated. Sign in with your new password.')).toBeVisible()
 })
+
+function enableTestEmail(page: import('@playwright/test').Page) {
+  return page.route('**/api/v1/auth/config', (route) => route.fulfill({
+    json: { googleSignIn: false, emailRegistration: true, passwordRecovery: true },
+  }))
+}
 
 test('mascot motion stops outside the viewport and while the tab is hidden', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

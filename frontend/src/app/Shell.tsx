@@ -9,7 +9,8 @@ import { GalaxySky } from '../components/GalaxySky'
 import { Button, ErrorState, Modal, Pill, Skeleton, cn } from '../components/ui'
 import { displayDay } from '../domain/learning'
 import { learningMetrics } from '../domain/metrics'
-import { languages, usePreferences, usePublicAppearance } from './preferences'
+import { languages, usePreferences } from './preferences'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { isTeacher } from '../services/roles'
 import { notifyApiError, useAccount, useApp, useWorkspace } from './store'
 import { backendMode, http } from '../services/http'
@@ -38,15 +39,6 @@ const groups = [
   ] },
 ]
 const pages = groups.flatMap((group) => group.entries)
-
-export function ThemeToggle({ publicPage = false }: { publicPage?: boolean }) {
-  const { t } = useTranslation()
-  const workspace = usePreferences()
-  const publicAppearance = usePublicAppearance()
-  const { preferences, set } = backendMode && publicPage ? publicAppearance : workspace
-  const Icon = preferences.theme === 'light' ? Moon : Sun
-  return <Button size="icon" variant="ghost" aria-label={t('Toggle theme')} aria-pressed={preferences.theme === 'dark'} onClick={() => set({ theme: preferences.theme === 'light' ? 'dark' : 'light' })}><Icon size={19} /></Button>
-}
 
 function Navigation({ compact = false, close }: { compact?: boolean; close?: () => void }) {
   const { t } = useTranslation()
@@ -143,9 +135,9 @@ export default function Shell() {
     <div className="shell-main">
       <header className="topbar">
         <div className="topbar-left">
-          <Button size="icon" variant="ghost" className="desktop-toggle" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!compact} onClick={() => set({ sidebarCompact: !compact })}>{compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</Button>
+          <Button size="icon" variant="ghost" className="desktop-toggle" aria-label={compact ? t('Expand sidebar') : t('Collapse sidebar')} aria-expanded={!compact} onClick={() => set({ sidebarCompact: !compact })}>{compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</Button>
           <Button size="icon" variant="ghost" className="mobile-toggle" aria-label={t('Open menu')} onClick={() => setDrawer(true)}><Menu size={21} /></Button>
-          <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/app">{t('Workspace')}</Link><ChevronRight size={13} /><span aria-current="page">{page ? t(page.name) : 'Page'}</span></nav>
+          <nav className="breadcrumbs" aria-label={t('Breadcrumb')}><Link to="/app">{t('Workspace')}</Link><ChevronRight size={13} /><span aria-current="page">{page ? t(page.name) : t('Page')}</span></nav>
         </div>
         <div className="topbar-right">
           <Button className="search-trigger" aria-label={t('Search workspace')} onClick={() => setSearch(true)}><Search size={17} /><span>{t('Search anything…')}</span><kbd>Ctrl K</kbd></Button>
@@ -154,36 +146,36 @@ export default function Shell() {
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}><Dropdown.Label className="dropdown-label">{t('Language')}</Dropdown.Label><Dropdown.RadioGroup value={preferences.language} onValueChange={(code) => { const selected = languages.find((language) => language.code === code); if (selected) set({ language: selected.code }) }}>{languages.map((language) => <Dropdown.RadioItem key={language.code} className="dropdown-item" value={language.code}><Dropdown.ItemIndicator>✓</Dropdown.ItemIndicator>{language.name}</Dropdown.RadioItem>)}</Dropdown.RadioGroup></Dropdown.Content></Dropdown.Portal>
           </Dropdown.Root>
           <Button size="icon" variant="ghost" className="bell-button" aria-label={t('Notifications')} onClick={() => { setNotifications(true); setSeen(true) }}><Bell size={19} />{(backendMode ? !!inbox.data?.unread : !seen && !!deadlines.length) && <i />}</Button>
-          <Dropdown.Root><Dropdown.Trigger asChild><Button className="profile-trigger" variant="ghost" aria-label="Profile menu"><span className="avatar">{initials}</span><span className="profile-name"><strong>{profile}</strong><small>{t(backendMode ? 'Workspace' : 'Demo student')}</small></span><ChevronDown size={14} className="profile-chevron" /></Button></Dropdown.Trigger>
+          <Dropdown.Root><Dropdown.Trigger asChild><Button className="profile-trigger" variant="ghost" aria-label={t('Profile menu')}><span className="avatar">{initials}</span><span className="profile-name"><strong>{profile}</strong><small>{t(backendMode ? 'Workspace' : 'Demo student')}</small></span><ChevronDown size={14} className="profile-chevron" /></Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}>
               <Dropdown.Label className="dropdown-label">{profile}</Dropdown.Label>
               <Dropdown.Item asChild className="dropdown-item"><Link to="/app/settings">{t('Settings')}</Link></Dropdown.Item>
               <Dropdown.Item asChild className="dropdown-item"><Link to="/app/accessibility">{t('Accessibility')}</Link></Dropdown.Item>
-              {backendMode ? <Dropdown.Item className="dropdown-item" onSelect={() => void signOut()}>Sign out</Dropdown.Item>
-                : <Dropdown.Item asChild className="dropdown-item"><Link to="/auth/login">Switch demo profile</Link></Dropdown.Item>}
-              <Dropdown.Item asChild className="dropdown-item"><Link to="/">Public site</Link></Dropdown.Item>
+              {backendMode ? <Dropdown.Item className="dropdown-item" onSelect={() => void signOut()}>{t('Sign out')}</Dropdown.Item>
+                : <Dropdown.Item asChild className="dropdown-item"><Link to="/auth/login">{t('Switch demo profile')}</Link></Dropdown.Item>}
+              <Dropdown.Item asChild className="dropdown-item"><Link to="/">{t('Public site')}</Link></Dropdown.Item>
             </Dropdown.Content></Dropdown.Portal>
           </Dropdown.Root>
         </div>
       </header>
-      <main ref={main} id="main-content" tabIndex={-1} className="main-content"><Suspense fallback={<Skeleton label="Loading workspace page" />}><Outlet key={location.pathname === '/app/tutor' || location.pathname === '/app/exams' ? location.search : undefined} /></Suspense></main>
+      <main ref={main} id="main-content" tabIndex={-1} className="main-content"><Suspense fallback={<Skeleton label={t('Loading workspace page')} />}><Outlet key={location.pathname === '/app/tutor' || location.pathname === '/app/exams' ? location.search : undefined} /></Suspense></main>
     </div>
-    <Modal open={drawer} onOpenChange={setDrawer} title={t('Student workspace')} description="Navigate to another area of NeuroLearn." contentClassName="galaxy-sidebar galaxy-drawer">
+    <Modal open={drawer} onOpenChange={setDrawer} title={t('Student workspace')} description={t('Navigate to another area of NeuroLearn.')} contentClassName="galaxy-sidebar galaxy-drawer">
       <GalaxySky reducedMotion={preferences.motion} />
       <Navigation close={() => setDrawer(false)} />
     </Modal>
-    <Modal open={search} onOpenChange={(open) => { setSearch(open); if (!open) setTerm('') }} title={t('Search workspace')} description="Find pages, subjects, concepts and documents.">
-      <form onSubmit={(event) => { event.preventDefault(); if (items[0]) choose(items[0].path) }}><label className="search-input"><Search size={18} /><span className="sr-only">{t('Search workspace')}</span><input autoFocus placeholder={t('Search anything…')} value={term} onChange={(event) => setTerm(event.target.value)} /><Button type="button" size="icon" variant="ghost" aria-label="Clear search" onClick={() => setTerm('')}><X size={15} /></Button></label></form>
-      <div className="search-results">{items.length ? items.map(({ name, category, icon: Icon, path }) => <button className="row search-result" type="button" key={path} onClick={() => choose(path)}><span className="row-label"><Icon size={17} />{name}</span><small>{category}</small></button>) : <p className="muted">No matching pages or records.</p>}</div>
+    <Modal open={search} onOpenChange={(open) => { setSearch(open); if (!open) setTerm('') }} title={t('Search workspace')} description={t('Find pages, subjects, concepts and documents.')}>
+      <form onSubmit={(event) => { event.preventDefault(); if (items[0]) choose(items[0].path) }}><label className="search-input"><Search size={18} /><span className="sr-only">{t('Search workspace')}</span><input autoFocus placeholder={t('Search anything…')} value={term} onChange={(event) => setTerm(event.target.value)} /><Button type="button" size="icon" variant="ghost" aria-label={t('Clear search')} onClick={() => setTerm('')}><X size={15} /></Button></label></form>
+      <div className="search-results">{items.length ? items.map(({ name, category, icon: Icon, path }) => <button className="row search-result" type="button" key={path} onClick={() => choose(path)}><span className="row-label"><Icon size={17} />{name}</span><small>{category}</small></button>) : <p className="muted">{t('No matching pages or records.')}</p>}</div>
     </Modal>
-    <Modal open={notifications} onOpenChange={setNotifications} title={t('Notifications')} description={backendMode ? 'Updates from your learning workspace.' : 'Upcoming deadlines from your local study planner.'}>
-      {backendMode ? inbox.isPending ? <Skeleton label="Loading notifications" /> : inbox.isError ? <ErrorState message="Could not load notifications." retry={() => void inbox.refetch()} />
+    <Modal open={notifications} onOpenChange={setNotifications} title={t('Notifications')} description={backendMode ? t('Updates from your learning workspace.') : t('Upcoming deadlines from your local study planner.')}>
+      {backendMode ? inbox.isPending ? <Skeleton label={t('Loading notifications')} /> : inbox.isError ? <ErrorState message={t('Could not load notifications.')} retry={() => void inbox.refetch()} />
         : inbox.data.items.length ? <div className="rows">
-          {!!inbox.data.unread && <Button size="small" onClick={() => void markRead()}>Mark all as read</Button>}
+          {!!inbox.data.unread && <Button size="small" onClick={() => void markRead()}>{t('Mark all as read')}</Button>}
           {inbox.data.items.map((item) => <div className="row" key={item.id}><strong>{item.title}</strong>
-            {item.readAt ? <Pill>Read</Pill> : <Button size="small" onClick={() => void markRead(item.id)}>Mark as read</Button>}</div>)}
-        </div> : <p className="muted">You’re all caught up.</p>
-        : deadlines.length ? <div className="rows">{deadlines.map((task) => <Link className="row" key={task.id} to={`/app/planner?date=${task.date}`} onClick={() => setNotifications(false)}><strong>{task.title}</strong><Pill>{displayDay(task.date)}</Pill></Link>)}</div> : <p className="muted">{preferences.notifications ? 'You’re all caught up.' : 'Deadline notifications are disabled in Settings.'}</p>}
+            {item.readAt ? <Pill>{t('Read')}</Pill> : <Button size="small" onClick={() => void markRead(item.id)}>{t('Mark as read')}</Button>}</div>)}
+        </div> : <p className="muted">{t('You’re all caught up.')}</p>
+        : deadlines.length ? <div className="rows">{deadlines.map((task) => <Link className="row" key={task.id} to={`/app/planner?date=${task.date}`} onClick={() => setNotifications(false)}><strong>{task.title}</strong><Pill>{displayDay(task.date)}</Pill></Link>)}</div> : <p className="muted">{preferences.notifications ? t('You’re all caught up.') : t('Deadline notifications are disabled in Settings.')}</p>}
     </Modal>
   </div>
 }

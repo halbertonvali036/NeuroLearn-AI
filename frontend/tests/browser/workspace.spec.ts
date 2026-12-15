@@ -89,6 +89,7 @@ for (const width of [375, 768, 1440]) {
 
 test('keyboard skip link, command palette, language and accessibility preferences', async ({ page }) => {
   await page.goto('/app')
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeAttached()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -125,6 +126,25 @@ test('demo registration, validation, onboarding and recovery work without creden
   await page.goto('/auth/forgot')
   await page.getByRole('button', { name: 'Simulate recovery' }).click()
   await expect(page.getByText('Demo recovery complete.', { exact: false })).toBeVisible()
+})
+
+test('landing language changes carry into mobile tools and localize dialog copy', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('az')
+  await expect(page.getByRole('link', { name: 'Demoya daxil ol', exact: true }).first()).toBeVisible()
+  await page.goto('/app/documents')
+  await page.getByRole('button', { name: 'Sənəd əlavə et', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAccessibleName('Demo sənədi əlavə et')
+  await expect(dialog.getByRole('button', { name: 'Bağla', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Dil', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Türkçe' }).click()
+  await page.goto('/app/focus')
+  await expect(page.getByRole('heading', { name: 'Odak alanı', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Çalışma dakikaları')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
 test('text document simulation prepares a quiz and flashcards without storing uploaded text', async ({ page }) => {

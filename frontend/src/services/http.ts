@@ -64,13 +64,17 @@ async function request<T>(path: string, method: string, body?: unknown, session 
   if (body !== undefined && !(body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (session) headers.set('X-NeuroLearn-Session', '1')
   if (token && path !== '/auth/refresh') headers.set('Authorization', `Bearer ${token.accessToken}`)
+  const signal = path.startsWith('/auth/') ? AbortSignal.timeout(90_000) : undefined
   let response: Response
   try {
     response = await fetch(`${base}/api/v1${path}`, {
-      method, headers, credentials: session ? 'include' : 'omit',
+      method, headers, credentials: session ? 'include' : 'omit', signal,
       body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
     })
-  } catch { throw new HttpProblem(0, 'The NeuroLearn API could not be reached.') }
+  } catch {
+    if (signal?.aborted) throw new HttpProblem(0, 'The server took too long to respond. Please try again.', undefined, 'request_timeout')
+    throw new HttpProblem(0, 'The NeuroLearn API could not be reached.')
+  }
   if (!response.ok) {
     const error: ApiProblem | null = await response.json().catch(() => null)
     const validation = error?.errors && Object.values(error.errors).flat().join(' ')

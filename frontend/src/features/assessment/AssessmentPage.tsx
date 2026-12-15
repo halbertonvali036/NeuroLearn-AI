@@ -68,7 +68,8 @@ export default function AssessmentPage() {
     try {
       const result = await http.generateQuestions(subjectId, { conceptId, difficulty, documentId: generateDocumentId || undefined, count: generateCount })
       setGenerating(false)
-      notify(`${result.generated} question${result.generated === 1 ? '' : 's'} generated` + (result.skipped ? `, ${result.skipped} skipped as invalid or duplicate.` : '.'))
+      const generated = result.generated === 1 ? t('1 question generated.') : t('{{generated}} questions generated.', { generated: result.generated })
+      notify(result.skipped ? `${generated} ${t('{{skipped}} skipped because they were invalid or duplicates.', { skipped: result.skipped })}` : generated)
     } catch (error) { notifyApiError(error) }
     finally { setBusy(false) }
   }
@@ -140,59 +141,59 @@ export default function AssessmentPage() {
     <PageHeading title={t('Adaptive Exams')} description={t('Find out what you know and what to work on next.')} />
     {attempt?.finished && result ? <>
       <Panel className="result-panel">
-        <div className="between"><div className="stack compact"><Pill tone="violet">{mode === 'diagnostic' ? 'Diagnostic complete' : 'Practice complete'}</Pill>
-          <h2>{result.score}%</h2><p>{result.answers.filter((answer) => answer.correct).length} of {result.answers.length} correct. Your concept mastery has been updated.</p>
+        <div className="between"><div className="stack compact"><Pill tone="violet">{mode === 'diagnostic' ? t('Diagnostic complete') : t('Practice complete')}</Pill>
+          <h2>{result.score}%</h2><p>{t('{{correct}} of {{total}} correct. Your concept mastery has been updated.', { correct: result.answers.filter((answer) => answer.correct).length, total: result.answers.length })}</p>
         </div><span className="result-mascot"><Mascot state="celebrating" paused={workspace.preferences.motion}/></span></div>
         <div className="actions">
-          <Button asChild variant="primary"><Link to={`/app/map?subject=${subjectId}${insights[0] ? `&concept=${insights[0].id}` : ''}`}><Map size={17} /> View Knowledge Map</Link></Button>
-          <Button asChild><Link to="/app/planner">Open Study Planner</Link></Button>
-          <Button onClick={retry}>New assessment</Button>
+          <Button asChild variant="primary"><Link to={`/app/map?subject=${subjectId}${insights[0] ? `&concept=${insights[0].id}` : ''}`}><Map size={17} /> {t('View Knowledge Map')}</Link></Button>
+          <Button asChild><Link to="/app/planner">{t('Open Study Planner')}</Link></Button>
+          <Button onClick={retry}>{t('New assessment')}</Button>
         </div>
       </Panel>
-      <Panel title="Concept-level performance" subtitle="Question accuracy and updated mastery are shown separately.">
-        <div className="rows">{insights.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{score(result.answers.filter((answer) => answer.conceptId === concept.id))}% accuracy · {concept.mastery}% mastery</p></div><Button size="small" asChild><Link to={`/app/tutor?subject=${subjectId}&concept=${concept.id}`}>Review with tutor <ArrowRight size={14} /></Link></Button></div>)}</div>
+      <Panel title={t('Concept-level performance')} subtitle={t('Question accuracy and updated mastery are shown separately.')}>
+        <div className="rows">{insights.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{t('{{accuracy}}% accuracy · {{mastery}}% mastery', { accuracy: score(result.answers.filter((answer) => answer.conceptId === concept.id)), mastery: concept.mastery })}</p></div><Button size="small" asChild><Link to={`/app/tutor?subject=${subjectId}&concept=${concept.id}`}>{t('Review with tutor')} <ArrowRight size={14} /></Link></Button></div>)}</div>
       </Panel>
     </> : attempt && question ? <Panel className="assessment-card">
-      <div className="between"><Pill tone="violet">Question {attempt.index + 1} of {attempt.limit}</Pill><Pill>{question.difficulty}</Pill></div>
-      <Progress value={Math.round(attempt.answers.length / attempt.limit * 100)} label="Assessment progress" />
-      <nav className="actions question-nav" aria-label="Question navigation">{attempt.items.map((item, index) => <Button key={item.id} size="small" aria-current={index === attempt.index ? 'step' : undefined} variant={index === attempt.index ? 'primary' : 'secondary'} onClick={() => { setChoice(undefined); setAttempt({ ...attempt, index }) }}>{index + 1}</Button>)}</nav>
+       <div className="between"><Pill tone="violet">{t('Question {{position}} of {{total}}', { position: attempt.index + 1, total: attempt.limit })}</Pill><Pill>{t(question.difficulty === 'intro' ? 'Introductory' : question.difficulty === 'standard' ? 'Standard' : 'Challenge')}</Pill></div>
+      <Progress value={Math.round(attempt.answers.length / attempt.limit * 100)} label={t('Assessment progress')} />
+      <nav className="actions question-nav" aria-label={t('Question navigation')}>{attempt.items.map((item, index) => <Button key={item.id} size="small" aria-current={index === attempt.index ? 'step' : undefined} variant={index === attempt.index ? 'primary' : 'secondary'} onClick={() => { setChoice(undefined); setAttempt({ ...attempt, index }) }}>{index + 1}</Button>)}</nav>
       <fieldset><legend>{question.prompt}</legend>
         <div className="choice-list">{question.options.map((option, index) => <label className="choice" key={option} data-correct={reviewed && index === question.correct ? 'true' : undefined}>
           <input type="radio" name={question.id} checked={(reviewed ? attempt.choices[attempt.index] : choice) === index} disabled={!!reviewed || busy || !!submission.current} onChange={() => setChoice(index)} />{option}
         </label>)}</div>
       </fieldset>
-      {reviewed && <div role="status" className={`explanation ${reviewed.correct ? 'good' : 'incorrect'}`}>{reviewed.correct ? <CheckCircle2 size={21} /> : <XCircle size={21} />}<div><strong>{reviewed.correct ? 'Correct' : 'Not quite'}</strong><p>{question.explanation}</p>
+      {reviewed && <div role="status" className={`explanation ${reviewed.correct ? 'good' : 'incorrect'}`}>{reviewed.correct ? <CheckCircle2 size={21} /> : <XCircle size={21} />}<div><strong>{reviewed.correct ? t('Correct') : t('Not quite')}</strong><p>{question.explanation}</p>
         {question.sourceReference && <Link className="citation" to={`/app/documents?document=${question.sourceReference.documentId}`}>
           <BookOpen size={15} /><span>{workspace.documents.find((doc) => doc.id === question.sourceReference!.documentId)?.name ?? 'Source document'} · {question.sourceReference.quote}</span></Link>}
       </div></div>}
-      <div className="between"><Button variant="ghost" disabled={!attempt.index} onClick={() => { setChoice(undefined); setAttempt({ ...attempt, index: attempt.index - 1 }) }}><ArrowLeft size={16} /> Previous</Button>
+      <div className="between"><Button variant="ghost" disabled={!attempt.index} onClick={() => { setChoice(undefined); setAttempt({ ...attempt, index: attempt.index - 1 }) }}><ArrowLeft size={16} /> {t('Previous')}</Button>
         {reviewed ? <Button variant="primary" disabled={busy} onClick={advance}>{t(attempt.index + 1 === attempt.limit || (backendMode && !!attempt.result && attempt.index === attempt.answers.length - 1) ? 'See results' : 'Next question')} <ArrowRight size={16} /></Button> : <Button variant="primary" disabled={choice === undefined || busy} onClick={() => void submitAnswer()}>{t('Submit answer')}</Button>}
       </div>
     </Panel> : <div className="split-layout">
-      <Panel title="Set up an assessment" subtitle={backendMode ? 'Questions and results are served by your private workspace.' : 'Questions come from the local demo question bank.'}>
+      <Panel title={t('Set up an assessment')} subtitle={backendMode ? t('Questions and results are served by your private workspace.') : t('Questions come from the local demo question bank.')}>
         <div className="form-stack">
-          <label>{t('Subject')}<select value={subjectId} onChange={(event) => { setSubject(event.target.value); setConcept(''); setDocument('') }}><option value="" disabled>Select a subject</option>{workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
+          <label>{t('Subject')}<select value={subjectId} onChange={(event) => { setSubject(event.target.value); setConcept(''); setDocument('') }}><option value="" disabled>{t('Select a subject')}</option>{workspace.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
           <label>{t('Assessment type')}<select value={mode} onChange={(event) => { const next = event.target.value as AssessmentMode; setMode(next); if (next === 'diagnostic') { setConcept(''); setDocument('') } }}><option value="diagnostic">{t('Diagnostic assessment')}</option><option value="practice">{t('Focused practice')}</option></select></label>
-          {mode === 'practice' && <label>{t('Concept')}<select value={conceptId} onChange={(event) => setConcept(event.target.value)}><option value="">All concepts</option>{workspace.concepts.filter((concept) => concept.subjectId === subjectId).map((concept) => <option value={concept.id} key={concept.id}>{concept.name}</option>)}</select></label>}
-          {document && <Pill tone="violet">Demo quiz from {document.name}</Pill>}
-          <label>{t('Starting difficulty')}<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option value="intro">Introductory</option><option value="standard">Standard</option><option value="challenge">Challenge</option></select></label>
-          {bank.isFetching && <Skeleton label="Loading demo questions" />}
-          {bank.isError && <ErrorState message="Couldn’t load demo questions." retry={() => void bank.refetch()} />}
-          {!backendMode && !bank.isFetching && !bank.isError && !available.length && <Empty title="No demo questions for this selection" description="Choose another concept or subject with seeded questions." />}
+          {mode === 'practice' && <label>{t('Concept')}<select value={conceptId} onChange={(event) => setConcept(event.target.value)}><option value="">{t('All concepts')}</option>{workspace.concepts.filter((concept) => concept.subjectId === subjectId).map((concept) => <option value={concept.id} key={concept.id}>{concept.name}</option>)}</select></label>}
+           {document && <Pill tone="violet">{t('Demo quiz from {{document}}', { document: document.name })}</Pill>}
+          <label>{t('Starting difficulty')}<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option value="intro">{t('Introductory')}</option><option value="standard">{t('Standard')}</option><option value="challenge">{t('Challenge')}</option></select></label>
+          {bank.isFetching && <Skeleton label={t('Loading demo questions')} />}
+          {bank.isError && <ErrorState message={t('Couldn’t load demo questions.')} retry={() => void bank.refetch()} />}
+          {!backendMode && !bank.isFetching && !bank.isError && !available.length && <Empty title={t('No demo questions for this selection')} description={t('Choose another concept or subject with seeded questions.')} />}
           <Button variant="primary" disabled={busy || !subjectId || (!backendMode && (!available.length || bank.isFetching))} onClick={() => void start()}><ClipboardList size={17} /> {t(mode === 'diagnostic' ? 'Begin diagnostic' : 'Begin practice')} <ArrowRight size={17} /></Button>
           {backendMode && mode === 'practice' && conceptId && <Button disabled={busy} onClick={() => setGenerating(true)}><Sparkles size={16} /> {t('Generate questions with AI')}</Button>}
         </div>
       </Panel>
-      <Panel title="How it adapts"><div className="callout"><CircleHelp size={22} /><p>{backendMode ? 'Two consecutive correct or incorrect answers nudge the target difficulty up or down. Questions prioritize prerequisites and concept coverage.' : 'A correct answer raises the target difficulty; an incorrect one lowers it. The bank prioritizes untested concepts and falls back to the closest available difficulty.'}</p></div><p className="muted">You’ll get an explanation after each question. Finishing the assessment updates your map, planner recommendations and learning history.</p></Panel>
+      <Panel title={t('How it adapts')}><div className="callout"><CircleHelp size={22} /><p>{backendMode ? t('Two consecutive correct or incorrect answers nudge the target difficulty up or down. Questions prioritize prerequisites and concept coverage.') : t('A correct answer raises the target difficulty; an incorrect one lowers it. The bank prioritizes untested concepts and falls back to the closest available difficulty.')}</p></div><p className="muted">{t('You’ll get an explanation after each question. Finishing the assessment updates your map, planner recommendations and learning history.')}</p></Panel>
     </div>}
-    <Modal open={generating} onOpenChange={setGenerating} title="Generate questions with AI" description="New questions are added to this concept's question bank immediately - malformed or duplicate questions are skipped automatically.">
+    <Modal open={generating} onOpenChange={setGenerating} title={t('Generate questions with AI')} description={t("New questions are added to this concept's question bank immediately - malformed or duplicate questions are skipped automatically.")}>
       <form className="form-stack" onSubmit={generateQuestions}>
         <label>{t('How many questions?')}<input type="number" min={1} max={20} value={generateCount} onChange={(event) => setGenerateCount(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} /></label>
         <label>{t('Ground in a document (optional)')}<select value={generateDocumentId} onChange={(event) => setGenerateDocumentId(event.target.value)}>
-          <option value="">No document</option>
+          <option value="">{t('No document')}</option>
           {workspace.documents.filter((doc) => doc.subjectId === subjectId && doc.status === 'ready').map((doc) => <option key={doc.id} value={doc.id}>{doc.name}</option>)}
         </select></label>
-        <Button type="submit" variant="primary" disabled={busy}>Generate</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{t('Generate')}</Button>
       </form>
     </Modal>
   </>

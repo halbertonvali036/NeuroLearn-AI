@@ -99,46 +99,46 @@ export default function PlannerPage() {
   }
   const original = editing && editing !== 'new' ? editing : undefined
   return <>
-    <PageHeading title={t('Study Planner')} description={t('Build a realistic schedule around deadlines and the concepts that need attention.')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={17} /> Add task</Button>} />
+    <PageHeading title={t('Study Planner')} description={t('Build a realistic schedule around deadlines and the concepts that need attention.')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={17} /> {t('Add task')}</Button>} />
     <div className="split-layout">
       <Panel title={t('Schedule')} action={<div className="actions"><Button size="small" aria-pressed={!week} onClick={() => setWeek(false)}>{t('Daily')}</Button><Button size="small" aria-pressed={week} onClick={() => setWeek(true)}>{t('Weekly')}</Button></div>}>
-        <label className="inline-label">Starting date <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value) }} /></label>
-        {backendMode && serverTasks.isPending && <Skeleton label="Loading study schedule" />}
-        {serverTasks.isError && <ErrorState message="Couldn’t load the study schedule." retry={() => void serverTasks.refetch()} />}
-        {dates.map((date) => {
+        <label className="inline-label">{t('Starting date')} <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value) }} /></label>
+        {backendMode && serverTasks.isPending && <Skeleton label={t('Loading study schedule')} />}
+        {serverTasks.isError && <ErrorState message={t('Couldn’t load the study schedule.')} retry={() => void serverTasks.refetch()} />}
+         {(!backendMode || serverTasks.data) && dates.map((date) => {
           const tasks = (backendMode ? serverTasks.data ?? [] : workspace.tasks).filter((task) => task.date === date)
           return <div className="schedule-day" key={date}><h3><CalendarDays size={16} />{displayDay(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
-            {!tasks.length ? <p className="muted">Nothing scheduled.</p> : tasks.map((task) => {
+            {!tasks.length ? <p className="muted">{t('Nothing scheduled.')}</p> : tasks.map((task) => {
               const concept = workspace.concepts.find((item) => item.id === task.conceptId)
-              return <div className="row schedule-row" key={task.id}><label className="task-label"><input type="checkbox" checked={task.done} disabled={busy} onChange={() => toggle(task)} /><span className={task.done ? 'done' : ''}>{task.title}<small>{task.kind === 'deadline' ? 'Deadline' : `${task.startMinute != null ? `${formatTime(task.startMinute)} · ` : ''}${task.minutes} min · ${task.kind}`}</small>{task.reason && <small>{task.reason}</small>}</span></label>
-                <div className="actions"><Pill tone={task.priority === 'High' ? 'weak' : undefined}>{task.priority}</Pill>{concept && task.kind === 'study' && <Button asChild size="small"><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>Practice</Link></Button>}<Button size="small" variant="ghost" aria-label={`Reschedule ${task.title}`} onClick={() => setEditing(task)}>Edit</Button></div></div>
+               return <div className="row schedule-row" key={task.id}><label className="task-label"><input type="checkbox" checked={task.done} disabled={busy} onChange={() => toggle(task)} /><span className={task.done ? 'done' : ''}>{task.title}<small>{task.kind === 'deadline' ? t('Deadline') : `${task.startMinute != null ? `${formatTime(task.startMinute)} · ` : ''}${t('{{minutes}} min', { minutes: task.minutes })} · ${t(task.kind === 'study' ? 'Study' : 'Break')}`}</small>{task.reason && <small>{task.reason}</small>}</span></label>
+                 <div className="actions"><Pill tone={task.priority === 'High' ? 'weak' : undefined}>{t(task.priority)}</Pill>{concept && task.kind === 'study' && <Button asChild size="small"><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>{t('Practice')}</Link></Button>}<Button size="small" variant="ghost" aria-label={t('Reschedule {{task}}', { task: task.title })} onClick={() => setEditing(task)}>{t('Edit')}</Button></div></div>
             })}
           </div>
         })}
       </Panel>
       <div className="stack">
-        <Panel title="Auto-schedule" subtitle="Short practice blocks fit around existing tasks. A 5-minute break separates generated blocks.">
-          <div className="form-stack"><label><Clock3 size={15} /> Available minutes per day<input type="number" min={15} max={120} value={available} onChange={(event) => setAvailable(event.target.valueAsNumber || 0)} /></label>
+        <Panel title={t('Auto-schedule')} subtitle={t('Short practice blocks fit around existing tasks. A 5-minute break separates generated blocks.')}>
+          <div className="form-stack"><label><Clock3 size={15} /> {t('Available minutes per day')}<input type="number" min={15} max={120} value={available} onChange={(event) => setAvailable(event.target.valueAsNumber || 0)} /></label>
           <Button variant="primary" disabled={busy || available < 15 || available > 120} onClick={() => autoPlan()}><Sparkles size={16} /> {t('Generate study blocks')}</Button>
-          {backendMode && <Button disabled={busy || available < 15 || available > 120} onClick={() => autoPlan(true)}>Regenerate unlocked blocks</Button>}</div>
+          {backendMode && <Button disabled={busy || available < 15 || available > 120} onClick={() => autoPlan(true)}>{t('Regenerate unlocked blocks')}</Button>}</div>
           {warnings.length > 0 && <ul className="muted list-disc pl-5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
           {backendMode && lastPlan && <div className="stack compact">
             <Button size="small" disabled={explaining} onClick={() => void explainPlan()}><Sparkles size={15} /> {explaining ? t('Explaining…') : t('Explain this plan')}</Button>
             {explanation && <p className="muted">{explanation}</p>}
           </div>}
         </Panel>
-        <Panel title={t('Recommended practice')} subtitle="Based on your latest concept mastery.">
-          {weak.length ? <div className="rows">{weak.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{concept.mastery}% mastery</p></div><Button size="small" asChild><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>Practice {concept.name}</Link></Button></div>)}</div> : <Empty title="No weak concepts" description="Run a diagnostic to uncover new practice opportunities." />}
+        <Panel title={t('Recommended practice')} subtitle={t('Based on your latest concept mastery.')}>
+           {weak.length ? <div className="rows">{weak.map((concept) => <div className="row" key={concept.id}><div><strong>{concept.name}</strong><p>{t('{{value}}% mastery', { value: concept.mastery })}</p></div><Button size="small" asChild><Link to={`/app/exams?subject=${concept.subjectId}&concept=${concept.id}&mode=practice`}>{t('Practice')} {concept.name}</Link></Button></div>)}</div> : <Empty title={t('No weak concepts')} description={t('Run a diagnostic to uncover new practice opportunities.')} />}
         </Panel>
       </div>
     </div>
-    <Modal open={!!editing} onOpenChange={(open) => { if (!open) setEditing(undefined) }} title={original ? 'Edit or reschedule task' : 'Add a study task'} description="Set a task date, type and priority.">
+    <Modal open={!!editing} onOpenChange={(open) => { if (!open) setEditing(undefined) }} title={original ? t('Edit or reschedule task') : t('Add a study task')} description={t('Set a task date, type and priority.')}>
       <form className="form-stack" onSubmit={save}>
-        <label>Task title<input name="title" required maxLength={90} defaultValue={original?.title} /></label>
-        <div className="form-grid"><label>Date<input type="date" name="date" required defaultValue={original?.date ?? selectedDate} /></label><label>Minutes<input type="number" name="minutes" min={5} max={120} required defaultValue={original?.minutes || 25} /></label></div>
-        <div className="form-grid"><label>Type<select name="kind" defaultValue={original?.kind ?? 'study'}><option value="study">Study</option><option value="break">Break</option><option value="deadline">Exam deadline</option></select></label><label>Priority<select name="priority" defaultValue={original?.priority ?? 'Medium'}><option>High</option><option>Medium</option><option>Low</option></select></label></div>
-        {backendMode && <><label>Start time (optional)<input name="time" type="time" defaultValue={original?.startMinute != null ? formatTime(original.startMinute) : ''} /></label><label className="checkbox-row"><input type="checkbox" name="locked" defaultChecked={original?.locked} /> Keep this task when regenerating</label></>}
-        <Button type="submit" variant="primary" disabled={busy}><Check size={16} /> Save task</Button>
+        <label>{t('Task title')}<input name="title" required maxLength={90} defaultValue={original?.title} /></label>
+        <div className="form-grid"><label>{t('Date')}<input type="date" name="date" required defaultValue={original?.date ?? selectedDate} /></label><label>{t('Minutes')}<input type="number" name="minutes" min={5} max={120} required defaultValue={original?.minutes || 25} /></label></div>
+        <div className="form-grid"><label>{t('Type')}<select name="kind" defaultValue={original?.kind ?? 'study'}><option value="study">{t('Study')}</option><option value="break">{t('Break')}</option><option value="deadline">{t('Exam deadline')}</option></select></label><label>{t('Priority')}<select name="priority" defaultValue={original?.priority ?? 'Medium'}><option value={'High'}>{t('High')}</option><option value={'Medium'}>{t('Medium')}</option><option value={'Low'}>{t('Low')}</option></select></label></div>
+        {backendMode && <><label>{t('Start time (optional)')}<input name="time" type="time" defaultValue={original?.startMinute != null ? formatTime(original.startMinute) : ''} /></label><label className="checkbox-row"><input type="checkbox" name="locked" defaultChecked={original?.locked} /> {t('Keep this task when regenerating')}</label></>}
+        <Button type="submit" variant="primary" disabled={busy}><Check size={16} /> {t('Save task')}</Button>
       </form>
     </Modal>
   </>

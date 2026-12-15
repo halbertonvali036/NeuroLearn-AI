@@ -58,7 +58,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
       <div className="auth-form-slot" onFocusCapture={(event) => updateAttention(event.target)} onBlurCapture={(event) => updateAttention(event.relatedTarget)}>
         <AuthMascotContext.Provider value={report}>{children}</AuthMascotContext.Provider>
       </div>
-      <footer className="auth-footer"><span>NeuroLearn AI</span><span>Team Inception · Ryze Hacks 2026</span></footer>
+      <footer className="auth-footer"><span>NeuroLearn AI</span><span>{t('Team Inception · Ryze Hacks 2026')}</span></footer>
     </section>
   </main>
 }

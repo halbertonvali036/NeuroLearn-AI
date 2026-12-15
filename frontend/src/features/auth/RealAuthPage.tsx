@@ -3,13 +3,14 @@ import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Mail, UserRound } from 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { ConnectionStatus } from '../../components/ConnectionStatus'
 import { Button, ErrorState, Pill } from '../../components/ui'
 import { usePublicAppearance } from '../../app/preferences'
 import { useApp } from '../../app/store'
 import { HttpProblem, http } from '../../services/http'
 import { homePathFor } from '../../services/roles'
 import { useAuthMascot } from './authMascot'
-import { GoogleButton } from './GoogleButton'
+import { GoogleButton, googleClientId } from './GoogleButton'
 
 function authError(failure: unknown) {
   if (failure instanceof HttpProblem && failure.status === 429) return 'Too many requests. Wait a moment and try again.'
@@ -33,18 +34,20 @@ export default function RealAuthPage() {
   const [resendUntil, setResendUntil] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [reset] = useState(() => new URLSearchParams(location.hash.slice(1)))
-  // Defaults to "everything available" while loading so the page never flashes a falsely-restricted state -
-  // only actually hides a path once the backend positively confirms it isn't configured in this environment.
-  const authConfig = useQuery({ queryKey: ['auth-config'], queryFn: http.authConfig, staleTime: Infinity })
-  const googleAvailable = authConfig.data?.googleSignIn ?? true
-  const emailRegistrationAvailable = authConfig.data?.emailRegistration ?? true
-  const passwordRecoveryAvailable = authConfig.data?.passwordRecovery ?? true
   const register = page === 'register'
   const forgot = page === 'forgot'
   const resetting = page === 'reset'
   const resetEmail = reset.get('email') ?? ''
   const resetToken = reset.get('token') ?? ''
   const missingResetLink = resetting && (!resetEmail || !resetToken)
+  const authConfig = useQuery({
+    queryKey: ['auth-config'], queryFn: http.authConfig, staleTime: 60_000, retry: false,
+    enabled: !resetting || missingResetLink,
+  })
+  const googleAvailable = !!googleClientId && authConfig.data?.googleSignIn === true
+  const passwordRecoveryAvailable = authConfig.data?.passwordRecovery === true
+  const formWaiting = (register || forgot) && !authConfig.data
+  const formDisabled = register ? authConfig.data?.emailRegistration === false : forgot && authConfig.data?.passwordRecovery === false
   const verifying = verification !== null
   const title = verifying ? 'Verify your email' : register ? 'Create your account' : forgot ? 'Reset your password' : resetting ? 'Choose a new password' : 'Welcome back'
   useAuthMascot(pending ? 'loading' : error || invalid ? 'error' : message ? 'celebrating' : 'idle')
@@ -78,7 +81,7 @@ export default function RealAuthPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || missingResetLink) return
+    if (pending || missingResetLink || formWaiting || formDisabled) return
     const data = new FormData(event.currentTarget)
     const email = String(data.get('email'))
     const password = String(data.get('password') ?? '')
@@ -87,7 +90,10 @@ export default function RealAuthPage() {
     setMessage('')
     setInvalid(false)
     try {
-      if (forgot) setMessage((await http.forgot(email)).message)
+      if (forgot) {
+        await http.forgot(email)
+        setMessage('If your account is eligible, you’ll receive a password reset link.')
+      }
       else if (resetting) {
         await http.resetPassword(resetEmail, password, resetToken)
         useApp.getState().signedOut()
@@ -133,7 +139,7 @@ export default function RealAuthPage() {
     try {
       const result = await http.resendVerification(verification.email)
       setCode('')
-      setMessage(result.message)
+      setMessage('If this address needs verification, check your email for a code.')
       startResendCooldown(result.resendCooldownSeconds)
     } catch (failure) { setError(authError(failure)) }
     finally { setPending(false) }
@@ -153,6 +159,7 @@ export default function RealAuthPage() {
     <Pill tone="violet"><KeyRound size={13}/>{t('NeuroLearn account')}</Pill>
     <h1 ref={heading} tabIndex={-1}>{t(title)}</h1>
     <p className="muted">{t('Enter the six-digit code for {{email}}.', { email: verification.email })}</p>
+    {pending && <ConnectionStatus />}
     <form className="form-stack" onSubmit={(event) => void submitCode(event)} aria-busy={pending}>
       <div className="auth-field"><label htmlFor="auth-code">{t('Verification code')}</label><div data-mascot-focus="attention">
         <KeyRound size={17} aria-hidden="true"/>
@@ -163,32 +170,33 @@ export default function RealAuthPage() {
       {error && <ErrorState message={t(error)} />}
       {message && <p className="explanation good" role="status">{t(message)}</p>}
       <Button type="submit" variant="primary" disabled={pending || code.length !== 6}>{t(pending ? 'Working…' : 'Verify email')}<ArrowRight size={17}/></Button>
-      <Button type="button" variant="ghost" disabled={pending || resendIn > 0} onClick={() => void resend()}>
+      {authConfig.data?.passwordRecovery === false ? <p className="muted">{t('A new code can’t be sent right now. You can still use a code you already received.')}</p> : <Button type="button" variant="ghost" disabled={pending || resendIn > 0} onClick={() => void resend()}>
         {resendIn > 0 ? t('Resend code in {{seconds}}s', { seconds: resendIn }) : t('Resend code')}
-      </Button>
+      </Button>}
     </form>
     <div className="auth-links">
       <Link to="/auth/login">{t('Back to sign in')}</Link>
-      <Link to="/auth/forgot">{t('Forgot password?')}</Link>
+      {passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
     </div>
   </div>
 
-  // Reset itself stays available even when "request a new link" is off - a link already delivered doesn't
-  // depend on email being configured right now, only requesting one does.
-  const formDisabled = (register && !emailRegistrationAvailable) || (forgot && !passwordRecoveryAvailable)
   return <div className="auth-form">
     <Pill tone="violet"><LockKeyhole size={13}/>{t('NeuroLearn account')}</Pill>
     <h1 ref={heading} tabIndex={-1}>{t(title)}</h1>
-    <p className="muted">{t(forgot ? 'We’ll send a link if password reset delivery is available and your account is eligible.' : 'Use your private learning workspace.')}</p>
-    {forgot && passwordRecoveryAvailable && <p className="muted">{t('If you only use Google to sign in, continue with Google on the sign-in page.')}</p>}
-    {!forgot && !resetting && googleAvailable && <GoogleButton onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />}
-    {formDisabled ? (
-      <p className="muted" role="status">
-        {t(register
-          ? 'Email sign-up isn’t available in this environment yet. Continue with Google above to create your account instantly.'
-          : 'Password reset email isn’t available in this environment yet. If you signed up with Google, continue with Google on the sign-in page instead.')}
-      </p>
-    ) : missingResetLink ? <ErrorState message={t('This reset link is incomplete. Request a new one.')} /> : (
+    {!forgot && <p className="muted">{t('Use your private learning workspace.')}</p>}
+    {forgot && passwordRecoveryAvailable && <p className="muted">{t('We’ll send a link if password reset delivery is available and your account is eligible.')}</p>}
+    {!resetting && !authConfig.data && (authConfig.isPending || authConfig.isFetching
+      ? <ConnectionStatus label={t('Checking sign-in options…')} />
+      : <ErrorState message={t(authConfig.error instanceof HttpProblem && authConfig.error.status === 429
+        ? 'Too many requests. Wait a moment and try again.' : 'Sign-in options couldn’t be checked.')} retry={() => void authConfig.refetch()} />)}
+    {!forgot && !resetting && googleAvailable && <GoogleButton disabled={pending} onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />}
+    {pending && <ConnectionStatus label={t('Working…')} />}
+    {error && <ErrorState message={t(error)} />}
+    {message && <p className="explanation good" role="status">{t(message)}</p>}
+    {formDisabled ? <div className="auth-availability" role="status">
+      <p>{t(register ? 'Email sign-up is currently unavailable.' : 'Password reset email is currently unavailable.')}</p>
+      {googleAvailable && <p>{t(register ? 'You can create an account with Google.' : 'If you use Google, return to sign in and continue with Google.')}</p>}
+    </div> : missingResetLink ? <ErrorState message={t(passwordRecoveryAvailable ? 'This reset link is incomplete. Request a new one.' : 'This reset link is incomplete.')} /> : !formWaiting && (
       <form className="form-stack" onSubmit={(event) => void submit(event)} onInvalid={() => setInvalid(true)} onChange={() => { setInvalid(false); setError('') }} aria-busy={pending}>
         {register && <div className="auth-field"><label htmlFor="auth-name">{t('Display name')}</label><div><UserRound size={17} aria-hidden="true"/><input id="auth-name" name="name" required minLength={2} maxLength={40} autoComplete="nickname" /></div></div>}
         <div className="auth-field"><label htmlFor="auth-email">{t('Email')}</label><div data-mascot-focus="attention"><Mail size={17} aria-hidden="true"/><input id="auth-email" name="email" type="email" placeholder="you@example.com" defaultValue={resetting ? resetEmail : ''} readOnly={resetting} required maxLength={254} autoComplete="email" /></div></div>
@@ -197,15 +205,13 @@ export default function RealAuthPage() {
           <input id="auth-password" name="password" type={revealed ? 'text' : 'password'} required minLength={register || resetting ? 12 : undefined} maxLength={128} autoComplete={register || resetting ? 'new-password' : 'current-password'} aria-describedby={register || resetting ? 'auth-password-hint' : undefined}/>
           <Button type="button" size="icon" variant="ghost" aria-label={t(revealed ? 'Hide password' : 'Show password')} aria-controls="auth-password" onClick={() => setRevealed(!revealed)}>{revealed ? <EyeOff size={17}/> : <Eye size={17}/>}</Button>
         </div>{(register || resetting) && <small id="auth-password-hint">{t('Use at least 12 characters.')}</small>}</div>}
-        {error && <ErrorState message={t(error)} />}
-        {message && <p className="explanation good" role="status">{t(message)}</p>}
         <Button type="submit" variant="primary" disabled={pending}>{t(pending ? 'Working…' : register ? 'Create account' : forgot ? 'Request reset' : resetting ? 'Set new password' : 'Sign in')}<ArrowRight size={17}/></Button>
       </form>
     )}
     <div className="auth-links">
       <Link to={register || forgot || resetting ? '/auth/login' : '/auth/register'}>{t(register || forgot || resetting ? 'Sign in' : 'Create an account')}</Link>
       {!forgot && !resetting && passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
-      {resetting && <Link to="/auth/forgot">{t('Request a new reset link')}</Link>}
+      {resetting && passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Request a new reset link')}</Link>}
     </div>
   </div>
 }

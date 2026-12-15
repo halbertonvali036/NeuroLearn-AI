@@ -25,7 +25,7 @@ export default function AdminSettingsPage() {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] })
       await queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
       await refreshContext()
-      setError(''); setMessage('Platform settings saved.')
+      setError(''); setMessage(t('Platform settings saved.'))
     },
     onError: (failure) => { setMessage(''); setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) },
   })
