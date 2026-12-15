@@ -66,6 +66,54 @@ public sealed class PostgresTests
     }
 
     [PostgresFact]
+    public async Task TamperedExpiredAndMalformedAccessTokensAreAllRejected()
+    {
+        await using var factory = await Factory();
+        using var client = Client(factory);
+        var (login, _, _) = await Register(client);
+        var realToken = login.GetProperty("accessToken").GetString()!;
+        var handler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+        var real = handler.ReadJwtToken(realToken);
+        var claims = real.Claims;
+
+        string SignWith(Microsoft.IdentityModel.Tokens.SecurityKey key, DateTime? expires = null) =>
+            handler.WriteToken(new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(real.Issuer, real.Audiences.Single(), claims,
+                (expires ?? real.ValidTo).AddMinutes(-10), expires ?? real.ValidTo,
+                new Microsoft.IdentityModel.Tokens.SigningCredentials(key, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256)));
+
+        var wrongKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(RandomNumberGenerator.GetBytes(48));
+        var tampered = SignWith(wrongKey); // forged signature - a genuine attacker who doesn't know Jwt__SigningKey
+        var correctKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(Convert.FromBase64String(TestSigningKey));
+        var expired = SignWith(correctKey, DateTime.UtcNow.AddMinutes(-1)); // correctly signed, just past its own expiry
+
+        foreach (var bad in new[] { tampered, expired, "not-a-jwt-at-all", "" })
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bad);
+            await AssertStatus(client.GetAsync("/api/v1/auth/me"), HttpStatusCode.Unauthorized);
+        }
+        // The real token still works - confirms the rejections above are about the token, not a broken route.
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", realToken);
+        await AssertStatus(client.GetAsync("/api/v1/auth/me"), HttpStatusCode.OK);
+    }
+
+    [PostgresFact]
+    public async Task AuthConfigIsPublicAndReflectsFeatureAvailabilityOnly()
+    {
+        await using var factory = await Factory();
+        using var client = Client(factory);
+        // No Authorization header at all - this must be reachable by an anonymous visitor deciding which
+        // auth UI to show, and it must never require (or accept) credentials to answer that question.
+        var response = await client.GetAsync("/api/v1/auth/config");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.TryGetProperty("googleSignIn", out var google) && google.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        Assert.True(body.RootElement.TryGetProperty("emailRegistration", out var emailReg) && emailReg.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        Assert.True(body.RootElement.TryGetProperty("passwordRecovery", out var recovery) && recovery.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        // Never leaks the token, connection string, or any other configuration value - only these three booleans.
+        Assert.Equal(3, body.RootElement.EnumerateObject().Count());
+    }
+
+    [PostgresFact]
     public async Task RevokingOtherSessionsEndsEveryOtherSessionButKeepsTheCallersOwn()
     {
         await using var factory = await Factory();
