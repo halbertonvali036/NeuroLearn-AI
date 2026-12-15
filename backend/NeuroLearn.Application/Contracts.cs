@@ -29,6 +29,10 @@ public record VerifyEmailRequest([Required, EmailAddress, StringLength(254)] str
     [Required, StringLength(128)] string Password);
 public record GoogleSignInRequest([Required, StringLength(4096)] string Credential);
 public record VerificationPendingDto(bool VerificationRequired, string Email, int ResendCooldownSeconds);
+/// <summary>Public, unauthenticated feature-availability flags only - never a secret or a configuration value
+/// itself. Lets the frontend adapt its auth UI (e.g. lead with Google when email delivery isn't configured)
+/// without guessing or hardcoding environment assumptions.</summary>
+public record AuthConfigDto(bool GoogleSignIn, bool EmailRegistration, bool PasswordRecovery);
 public record ChangePasswordRequest([Required, StringLength(128)] string CurrentPassword,
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles);

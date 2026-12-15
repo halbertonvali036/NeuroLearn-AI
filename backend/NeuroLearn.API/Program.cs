@@ -355,6 +355,9 @@ app.Use(async (http, next) =>
     http.Response.Headers["X-Request-Id"] = http.TraceIdentifier;
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     http.Response.Headers["Referrer-Policy"] = "no-referrer";
+    // Pure JSON API, never meant to be framed or granted browser feature access of its own.
+    http.Response.Headers["X-Frame-Options"] = "DENY";
+    http.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
     if (http.Request.Path.StartsWithSegments("/api")) http.Response.Headers.CacheControl = "no-store";
     if (!http.Request.HasFormContentType && http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } max)
         max.MaxRequestBodySize = 256 * 1024;

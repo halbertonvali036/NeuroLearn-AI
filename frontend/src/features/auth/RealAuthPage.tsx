@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Mail, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,6 +33,12 @@ export default function RealAuthPage() {
   const [resendUntil, setResendUntil] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [reset] = useState(() => new URLSearchParams(location.hash.slice(1)))
+  // Defaults to "everything available" while loading so the page never flashes a falsely-restricted state -
+  // only actually hides a path once the backend positively confirms it isn't configured in this environment.
+  const authConfig = useQuery({ queryKey: ['auth-config'], queryFn: http.authConfig, staleTime: Infinity })
+  const googleAvailable = authConfig.data?.googleSignIn ?? true
+  const emailRegistrationAvailable = authConfig.data?.emailRegistration ?? true
+  const passwordRecoveryAvailable = authConfig.data?.passwordRecovery ?? true
   const register = page === 'register'
   const forgot = page === 'forgot'
   const resetting = page === 'reset'
@@ -166,13 +173,22 @@ export default function RealAuthPage() {
     </div>
   </div>
 
+  // Reset itself stays available even when "request a new link" is off - a link already delivered doesn't
+  // depend on email being configured right now, only requesting one does.
+  const formDisabled = (register && !emailRegistrationAvailable) || (forgot && !passwordRecoveryAvailable)
   return <div className="auth-form">
     <Pill tone="violet"><LockKeyhole size={13}/>{t('NeuroLearn account')}</Pill>
     <h1 ref={heading} tabIndex={-1}>{t(title)}</h1>
     <p className="muted">{t(forgot ? 'We’ll send a link if password reset delivery is available and your account is eligible.' : 'Use your private learning workspace.')}</p>
-    {forgot && <p className="muted">{t('If you only use Google to sign in, continue with Google on the sign-in page.')}</p>}
-    {!forgot && !resetting && <GoogleButton onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />}
-    {missingResetLink ? <ErrorState message={t('This reset link is incomplete. Request a new one.')} /> : (
+    {forgot && passwordRecoveryAvailable && <p className="muted">{t('If you only use Google to sign in, continue with Google on the sign-in page.')}</p>}
+    {!forgot && !resetting && googleAvailable && <GoogleButton onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />}
+    {formDisabled ? (
+      <p className="muted" role="status">
+        {t(register
+          ? 'Email sign-up isn’t available in this environment yet. Continue with Google above to create your account instantly.'
+          : 'Password reset email isn’t available in this environment yet. If you signed up with Google, continue with Google on the sign-in page instead.')}
+      </p>
+    ) : missingResetLink ? <ErrorState message={t('This reset link is incomplete. Request a new one.')} /> : (
       <form className="form-stack" onSubmit={(event) => void submit(event)} onInvalid={() => setInvalid(true)} onChange={() => { setInvalid(false); setError('') }} aria-busy={pending}>
         {register && <div className="auth-field"><label htmlFor="auth-name">{t('Display name')}</label><div><UserRound size={17} aria-hidden="true"/><input id="auth-name" name="name" required minLength={2} maxLength={40} autoComplete="nickname" /></div></div>}
         <div className="auth-field"><label htmlFor="auth-email">{t('Email')}</label><div data-mascot-focus="attention"><Mail size={17} aria-hidden="true"/><input id="auth-email" name="email" type="email" placeholder="you@example.com" defaultValue={resetting ? resetEmail : ''} readOnly={resetting} required maxLength={254} autoComplete="email" /></div></div>
@@ -188,7 +204,7 @@ export default function RealAuthPage() {
     )}
     <div className="auth-links">
       <Link to={register || forgot || resetting ? '/auth/login' : '/auth/register'}>{t(register || forgot || resetting ? 'Sign in' : 'Create an account')}</Link>
-      {!forgot && !resetting && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
+      {!forgot && !resetting && passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
       {resetting && <Link to="/auth/forgot">{t('Request a new reset link')}</Link>}
     </div>
   </div>

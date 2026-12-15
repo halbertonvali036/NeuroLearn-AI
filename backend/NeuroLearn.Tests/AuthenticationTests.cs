@@ -506,6 +506,55 @@ public sealed class AuthenticationTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task CookieAuthenticatedRequestsAreRejectedWithoutTheCustomSessionHeaderOrFromAnUntrustedOrigin()
+    {
+        // The refresh cookie is Secure/HttpOnly and scoped to /api/v1/auth, so it can never be read or forged by
+        // JS on another site - but a browser still attaches it automatically to any cross-site request it makes.
+        // The X-NeuroLearn-Session custom-header requirement is the actual CSRF defense: setting a custom header
+        // forces a CORS preflight, which the server's strict origin allowlist then fails for anything not
+        // explicitly configured. This test exercises the server-side half of that contract directly - a request
+        // that lacks the header, or carries an Origin outside the allowlist, must never reach account state.
+        // Cors:Origins is read eagerly from builder.Configuration before the host is built (same reason
+        // TrustedProxyHeaderPartitionsRateLimitsByForwardedClientIpNotTheProxyItself below sets its override via
+        // an environment variable rather than Factory()'s in-memory config overlay).
+        Environment.SetEnvironmentVariable("Cors__Origins__0", "https://neurolearn.example.test");
+        try
+        {
+            await using var factory = await Factory();
+            using var client = Client(factory);
+
+            using var noHeader = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+            { Content = JsonContent.Create(new { email = Email(), password = Password }) };
+            using var noHeaderResponse = await client.SendAsync(noHeader);
+            Assert.Equal(HttpStatusCode.Forbidden, noHeaderResponse.StatusCode);
+
+            using var untrustedOrigin = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+            { Content = JsonContent.Create(new { email = Email(), password = Password }) };
+            untrustedOrigin.Headers.Add("X-NeuroLearn-Session", "1");
+            untrustedOrigin.Headers.Add("Origin", "https://attacker.example.test");
+            using var untrustedResponse = await client.SendAsync(untrustedOrigin);
+            Assert.Equal(HttpStatusCode.Forbidden, untrustedResponse.StatusCode);
+
+            // The configured production origin, with the header present, reaches real auth logic (invalid
+            // credentials for a never-registered address, not blocked at the origin gate).
+            using var trustedOrigin = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+            { Content = JsonContent.Create(new { email = Email(), password = Password }) };
+            trustedOrigin.Headers.Add("X-NeuroLearn-Session", "1");
+            trustedOrigin.Headers.Add("Origin", "https://neurolearn.example.test");
+            using var trustedResponse = await client.SendAsync(trustedOrigin);
+            Assert.Equal(HttpStatusCode.Unauthorized, trustedResponse.StatusCode);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("Cors__Origins__0", null);
+        }
+    }
+
+    // A JWT-tampering/forgery test was also added concurrently in PostgresTests.cs
+    // (TamperedExpiredAndMalformedAccessTokensAreAllRejected) covering forged signature, expiry and malformed
+    // shape together - that one supersedes an earlier, narrower draft of the same scenario that lived here.
+
     private static string Email() => $"{Guid.NewGuid():N}@example.test";
     private static string Code(string text) => Regex.Match(text, @"(?<!\d)(\d{6})(?!\d)").Groups[1].Value;
 

@@ -358,6 +358,8 @@ const core = {
   'Rating (optional)': ['Qiymət (istəyə bağlı)', 'Puan (isteğe bağlı)'],
   'Send': ['Göndər', 'Gönder'],
   'Thanks — your feedback was sent to the team.': ['Təşəkkürlər — rəyiniz komandaya göndərildi.', 'Teşekkürler — geri bildirimin ekibe gönderildi.'],
+  'Email sign-up isn’t available in this environment yet. Continue with Google above to create your account instantly.': ['E-poçtla qeydiyyat hələlik bu mühitdə mövcud deyil. Hesabınızı dərhal yaratmaq üçün yuxarıda Google ilə davam edin.', 'E-posta ile kayıt şu an bu ortamda kullanılamıyor. Hesabını hemen oluşturmak için yukarıdan Google ile devam et.'],
+  'Password reset email isn’t available in this environment yet. If you signed up with Google, continue with Google on the sign-in page instead.': ['Şifrə sıfırlama e-poçtu hələlik bu mühitdə mövcud deyil. Əgər Google ilə qeydiyyatdan keçmisinizsə, giriş səhifəsində Google ilə davam edin.', 'Parola sıfırlama e-postası şu an bu ortamda kullanılamıyor. Google ile kayıt olduysan, giriş sayfasında Google ile devam et.'],
 } satisfies Record<string, [string, string]>
 
 const localize = (index: 0 | 1) => Object.fromEntries(Object.entries(core).map(([key, messages]) => [key, messages[index]]))

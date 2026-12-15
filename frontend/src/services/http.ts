@@ -123,7 +123,10 @@ export const currentAccount = (): Account | undefined => token?.account
 export const toConcept = (value: RealConcept): Concept => ({ ...value, mastery: value.mastery ?? 0 })
 export const toCard = (value: ServerCard): Flashcard => ({ ...value, due: value.nextReview.slice(0, 10) })
 
+export type AuthConfig = { googleSignIn: boolean; emailRegistration: boolean; passwordRecovery: boolean }
+
 export const http = {
+  authConfig: () => request<AuthConfig>('/auth/config', 'GET'),
   login: (email: string, password: string) => authenticate('/auth/login', { email, password }),
   google: (credential: string) => authenticate('/auth/google', { credential }),
   verifyEmail: (email: string, code: string, password: string) => authenticate('/auth/verify-email', { email, code, password }),

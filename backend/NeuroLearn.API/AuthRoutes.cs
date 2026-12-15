@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using NeuroLearn.Application;
 using NeuroLearn.Infrastructure;
 
@@ -21,6 +22,8 @@ public static class AuthRoutes
     public static void MapAuth(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/auth").WithTags("Authentication").RequireRateLimiting("auth");
+        group.MapGet("/config", (IGoogleIdentityValidator google, IEmailSender email, IOptions<AuthOptions> auth) =>
+            new AuthConfigDto(google.IsConfigured, !auth.Value.RequireEmailVerification || email.IsConfigured, email.IsConfigured));
         var posting = group.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
             var request = context.HttpContext.Request;
