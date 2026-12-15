@@ -29,7 +29,7 @@ export default function TeacherPage() {
     event.currentTarget.reset()
   }
   return <>
-    <PageHeading eyebrow="FICTIONAL CLASSROOM · SESSION DEMO" title={t('Teacher Portal')} description={classroom.title} actions={<Button asChild><Link to="/app">Student workspace</Link></Button>} />
+    <PageHeading title={t('Teacher Portal')} description={classroom.title} actions={<Button asChild><Link to="/app">Student workspace</Link></Button>} />
     <div className="overview-grid">
       <Panel title="Student progress" action={<Pill tone="violet"><GraduationCap size={15} /> {average(classroom.students.map((student) => student.mastery))}% class average</Pill>}>
         <div className="rows">{classroom.students.map((student) => <div className="row" key={student.name}><div><strong>{student.name}</strong><p>Next concept: {student.concept}</p><Progress value={student.mastery} label={`${student.name} mastery`} /></div><Pill>{student.mastery}%</Pill></div>)}</div>

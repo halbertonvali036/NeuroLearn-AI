@@ -102,7 +102,7 @@ export default function SubjectsPage() {
     }), 'Question added to the private bank.')
   }
   return <>
-    <PageHeading eyebrow="YOUR CURRICULUM" title={t('My Subjects')} description="Keep topics, study materials and practice organized by subject." actions={<Button variant="primary" onClick={() => { setCreating(true); setEditor('subject') }}><Plus size={17} /> New subject</Button>} />
+    <PageHeading title={t('My Subjects')} description="Keep topics, study materials and practice organized by subject." actions={<Button variant="primary" onClick={() => { setCreating(true); setEditor('subject') }}><Plus size={17} /> New subject</Button>} />
     {backendMode && <Panel title="Subject templates" subtitle="Copy an original question bank and concepts into your private workspace."><div className="actions">{[['cs', 'Computer Science'], ['math', 'Mathematics'], ['english', 'English'], ['physics', 'Physics']].map(([key, name]) =>
       <Button key={key} size="small" disabled={pending} onClick={() => void run(async () => {
         const copied = await http.copyTemplate(key); setParams({ subject: copied.id })

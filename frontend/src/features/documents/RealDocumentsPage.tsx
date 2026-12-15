@@ -80,7 +80,7 @@ export default function RealDocumentsPage() {
     } catch (error) { notifyApiError(error) }
   }
   return <>
-    <PageHeading eyebrow="LEARN FROM YOUR MATERIAL" title={t('Smart Documents')} description="Upload a private PDF or UTF-8 text document. Read extracted sections and review suggested concepts."
+    <PageHeading title={t('Smart Documents')} description="Upload a private PDF or UTF-8 text document. Read extracted sections and review suggested concepts."
       actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => setUpload(true)}>Upload document</Button>} />
     <div className="split-layout document-layout">
       <Panel title="Document library">

@@ -55,7 +55,7 @@ export default function TutorPage() {
   }
   function submit(event: FormEvent) { event.preventDefault(); send(message) }
   return <>
-    <PageHeading eyebrow="GUIDED LEARNING" title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Deterministic demo · No AI inference')}</Pill>} />
+    <PageHeading title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Deterministic demo · No AI inference')}</Pill>} />
     <div className="tutor-layout">
       <Panel title={t('Conversations')} action={<Button size="icon" aria-label={t('New conversation')} disabled={mutation.isPending} onClick={() => { setConversation(''); setMessage(''); mutation.reset() }}><Plus size={17} /></Button>}>
         {!workspace.conversations.length ? <p className="muted">New chats appear here.</p> : <div className="stack compact">{workspace.conversations.map((conversation) => <Button key={conversation.id} className="history-link" disabled={mutation.isPending} variant={conversation.id === conversationId ? 'primary' : 'ghost'} onClick={() => { setConversation(conversation.id); mutation.reset() }}><MessageSquare size={15} /><span>{conversation.title}</span></Button>)}</div>}

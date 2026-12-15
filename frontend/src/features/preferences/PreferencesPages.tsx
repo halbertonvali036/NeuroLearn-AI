@@ -56,7 +56,7 @@ export function AccessibilityPage() {
     setSpeechStatus('Reading sample aloud…')
   }
   return <>
-    <PageHeading eyebrow="LEARN YOUR WAY" title={t('Accessibility')} description="Adjust the workspace to support the way you read, focus and navigate." />
+    <PageHeading title={t('Accessibility')} description="Adjust the workspace to support the way you read, focus and navigate." />
     <div className="split-layout">
       <Panel title="Display and reading preferences" subtitle="Changes apply across this browser."><AccessibilityControls /></Panel>
       <Panel title="Reading tools" subtitle="A simplified sample and browser text-to-speech.">
@@ -180,7 +180,7 @@ export function SettingsPage() {
   const initials = profile.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('')
   const role = backendMode ? t(account && isTeacher(account) ? 'Teacher' : 'Student') : t('Demo student')
   return <>
-    <PageHeading eyebrow="YOUR PREFERENCES" title={t('Settings')} description={backendMode ? 'Manage your profile, workspace preferences and private data.' : 'Manage your demo profile, workspace experience and local data.'} />
+    <PageHeading title={t('Settings')} description={backendMode ? 'Manage your profile, workspace preferences and private data.' : 'Manage your demo profile, workspace experience and local data.'} />
     <div className="settings-layout">
       <nav className="settings-nav" aria-label={t('Settings')}>
         {sections.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`}><Icon size={16} strokeWidth={1.75} />{t(label)}</a>)}

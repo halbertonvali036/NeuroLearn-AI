@@ -99,7 +99,7 @@ export default function PlannerPage() {
   }
   const original = editing && editing !== 'new' ? editing : undefined
   return <>
-    <PageHeading eyebrow="MAKE TIME TO LEARN" title={t('Study Planner')} description={t('Build a realistic schedule around deadlines and the concepts that need attention.')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={17} /> Add task</Button>} />
+    <PageHeading title={t('Study Planner')} description={t('Build a realistic schedule around deadlines and the concepts that need attention.')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={17} /> Add task</Button>} />
     <div className="split-layout">
       <Panel title={t('Schedule')} action={<div className="actions"><Button size="small" aria-pressed={!week} onClick={() => setWeek(false)}>{t('Daily')}</Button><Button size="small" aria-pressed={week} onClick={() => setWeek(true)}>{t('Weekly')}</Button></div>}>
         <label className="inline-label">Starting date <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value) }} /></label>

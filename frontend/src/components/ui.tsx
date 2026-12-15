@@ -24,8 +24,8 @@ export function Panel({ children, className, title, subtitle, action }: { childr
     {children}
   </section>
 }
-export function PageHeading({ title, description, eyebrow, actions }: { title: string; description: string; eyebrow?: string; actions?: ReactNode }) {
-  return <header className="page-heading"><div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h1>{title}</h1><p>{description}</p></div>{actions && <div className="actions">{actions}</div>}</header>
+export function PageHeading({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
+  return <header className="page-heading"><div><h1>{title}</h1><p>{description}</p></div>{actions && <div className="actions">{actions}</div>}</header>
 }
 export function Pill({ children, tone }: { children: ReactNode; tone?: string }) {
   return <span className={cn('pill', tone && `tone-${tone}`)}>{children}</span>

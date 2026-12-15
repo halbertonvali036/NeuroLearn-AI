@@ -125,7 +125,7 @@ export default function FlashcardsPage() {
     })
   }
   return <>
-    <PageHeading eyebrow="PRACTICE ACTIVE RECALL" title={t('Flashcards')} description="Review what’s due and space out the next review based on how well you remember." actions={<Button variant="primary" onClick={() => setEditor('deck')}><Plus size={17} /> New deck</Button>} />
+    <PageHeading title={t('Flashcards')} description="Review what’s due and space out the next review based on how well you remember." actions={<Button variant="primary" onClick={() => setEditor('deck')}><Plus size={17} /> New deck</Button>} />
     <div className="split-layout document-layout">
       <Panel title="Your decks">{workspace.decks.length ? <div className="rows">{workspace.decks.map((item) => <button key={item.id} type="button" className="row library-button" aria-pressed={item.id === deck?.id} onClick={() => { setQueue(undefined); setParams({ deck: item.id }) }}><span className="row-label"><Layers size={18} />{item.name}</span><Pill>{item.cards.length} cards</Pill></button>)}</div> : <Empty title="Create a deck to get started" />}</Panel>
       {deck && <Panel title={deck.name} subtitle={`${due.length} due · ${deck.cards.length} total`} action={<div className="actions">

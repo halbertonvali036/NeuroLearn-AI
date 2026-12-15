@@ -137,7 +137,7 @@ export default function RealTutorPage() {
   const hasEarlier = (messages.data?.total ?? 0) > items.length && messageOffset === 0
 
   return <>
-    <PageHeading eyebrow="GUIDED LEARNING" title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Student workspace')}</Pill>} />
+    <PageHeading title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Student workspace')}</Pill>} />
     <div className="tutor-layout">
       <Panel title={t('Conversations')} action={<Button size="icon" aria-label={t('New conversation')} disabled={busy} onClick={() => selectConversation('')}><Plus size={17} /></Button>}>
         {conversations.isPending ? <Skeleton label="Loading conversations" /> : conversations.isError

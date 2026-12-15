@@ -56,7 +56,7 @@ const faqItems = [
   { q: 'Do I need an account to try it?', a: backendMode ? 'Yes, in real mode a private workspace account keeps your progress, documents and conversations yours.' : 'No. This build runs an interactive demo with fictional sample data and no account required - look for the sign-in option to switch to a private workspace.' },
   { q: 'What happens if an AI provider isn’t configured?', a: 'AI-dependent features (the Tutor, quiz/flashcard generation) say so explicitly and fail clearly - the app never substitutes a canned or fabricated reply.' },
   { q: 'Can the AI tutor cite things that weren’t actually in my material?', a: 'No. Citations are checked against the sources actually retrieved for that reply before being shown - an unverifiable citation is dropped rather than displayed.' },
-  { q: 'What languages are supported?', a: 'English, Azerbaijani and Turkish throughout the workspace, with accessibility preferences (text size, contrast, reading spacing) that apply everywhere.' },
+  { q: 'What languages are supported?', a: 'English, Azerbaijani and Turkish across the core interface - navigation, dashboards, settings and account screens - with accessibility preferences that apply everywhere.' },
 ]
 
 function useReveal<T extends HTMLElement>() {

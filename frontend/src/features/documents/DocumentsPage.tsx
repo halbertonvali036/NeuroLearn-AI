@@ -64,7 +64,7 @@ export default function DocumentsPage() {
     navigate(`/app/flashcards?deck=${id}`)
   }
   return <>
-    <PageHeading eyebrow="LEARN FROM YOUR MATERIAL" title={t('Smart Documents')} description="Keep study notes in one place and explore demo summaries, concepts and practice." actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => { setError(''); setUpload(true) }}><Upload size={17} /> Add document</Button>} />
+    <PageHeading title={t('Smart Documents')} description="Keep study notes in one place and explore demo summaries, concepts and practice." actions={<Button variant="primary" disabled={!workspace.subjects.length} onClick={() => { setError(''); setUpload(true) }}><Upload size={17} /> Add document</Button>} />
     <div className="split-layout document-layout">
       <Panel title="Document library" subtitle="Local workspace materials">
         {workspace.documents.length ? <div className="rows">{workspace.documents.map((doc) => <button className="row library-button" type="button" aria-pressed={selected?.id === doc.id} key={doc.id} onClick={() => setParams({ document: doc.id })}><span className="row-label"><span className="icon-box tone-violet"><FileText size={17} /></span><span><strong>{doc.name}</strong><small>{workspace.subjects.find((subject) => subject.id === doc.subjectId)?.name}</small></span></span><Pill>{doc.status}</Pill></button>)}</div> : <Empty title="No documents yet" description="Add a fictional PDF or text file to try the demo." />}

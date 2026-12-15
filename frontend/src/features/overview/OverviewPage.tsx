@@ -108,16 +108,13 @@ export default function OverviewPage() {
     </Panel>)}</div>
 
     <div className="dashboard-columns">
+      <div className="dashboard-column">
       <Panel title={t('Study activity')} subtitle={t('Time spent learning across your workspace')} action={<Pill>{t('Last 7 days')}</Pill>} className="study-panel">
         {backendMode && analytics.isPending ? <Skeleton label={t('Loading analytics')}/> : analytics.isError
           ? <ErrorState message={t('Could not load your analytics.')} retry={() => void analytics.refetch()}/>
           : <StudyChart series={study} animate={!workspace.preferences.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches}/>}
         <div className="between chart-footer"><span><i/> {t('Study minutes')}</span><Link to="/app/analytics" className="text-link">{t('View analytics')} <ArrowRight size={15}/></Link></div>
       </Panel>
-      <SchedulePreview today={today} tasks={workspace.tasks}/>
-    </div>
-
-    <div className="dashboard-columns">
       <Panel title={t('My Subjects')} subtitle={t('Current understanding by subject')} action={<Link to="/app/subjects" className="text-link">{t('View all')} <ArrowUpRight size={15}/></Link>}>
         {metrics.subjects.length ? <div className="dashboard-subjects">{metrics.subjects.slice(0, 4).map((subject) =>
           <Link key={subject.id} className="dashboard-subject" to={`/app/subjects?subject=${subject.id}`}>
@@ -128,6 +125,10 @@ export default function OverviewPage() {
           </Link>
         )}</div> : <Empty title={t('No subjects added yet')} action={<Button asChild><Link to="/app/subjects">{t('Add a subject')}</Link></Button>}/>}
       </Panel>
+      <Panel title={t('Recent activity')}>{metrics.activity.length ? <div className="rows">{metrics.activity.slice(0, 5).map((item) => <div className="row" key={item.id}><div className="row-label"><span className="icon-box tone-violet"><Activity size={16}/></span><div><strong>{item.title}</strong><p>{displayDay(item.at)}</p></div></div><span className="muted">{item.detail}</span></div>)}</div> : <Empty title={t('No activity logged yet')}/>}</Panel>
+      </div>
+      <div className="dashboard-column">
+      <SchedulePreview today={today} tasks={workspace.tasks}/>
       <Panel title={t('AI Learning Assistant')} subtitle={t('Recommendations from your knowledge map')} className="assistant-panel"
         action={<span className="assistant-mascot"><Mascot state="reading" paused={workspace.preferences.motion}/></span>}>
         {recommendations.length ? <div className="rows">{recommendations.map((item) => <Link className="row" key={item.conceptId} to={`/app/map?subject=${item.subjectId}&concept=${item.conceptId}`}>
@@ -142,10 +143,8 @@ export default function OverviewPage() {
         {weak.length > 0 && <div className="assistant-weak"><h3>{t('Needs attention')}</h3><div className="actions">{weak.slice(0, 3).map((concept) =>
           <Link className="text-link" to={`/app/map?subject=${concept.subjectId}&concept=${concept.id}`} key={concept.id}>{concept.name} <ArrowUpRight size={13}/></Link>)}</div></div>}
       </Panel>
-    </div>
-    <div className="dashboard-columns">
-      <Panel title={t('Recent activity')}>{metrics.activity.length ? <div className="rows">{metrics.activity.slice(0, 5).map((item) => <div className="row" key={item.id}><div className="row-label"><span className="icon-box tone-violet"><Activity size={16}/></span><div><strong>{item.title}</strong><p>{displayDay(item.at)}</p></div></div><span className="muted">{item.detail}</span></div>)}</div> : <Empty title={t('No activity logged yet')}/>}</Panel>
       <Panel title={t('Upcoming assessments')}>{deadlines.length ? <div className="rows">{deadlines.slice(0, 4).map((task) => <Link to={`/app/planner?date=${task.date}`} className="row" key={task.id}><strong>{task.title}</strong><Pill tone="amber">{displayDay(task.date)}</Pill></Link>)}</div> : <Empty title={t('No upcoming deadlines')}/>}</Panel>
+      </div>
     </div>
   </div>
 }

@@ -36,7 +36,7 @@ export default function RealFocusPage() {
   const time = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
   const completed = history.data.sessions.filter((session) => session.status === 'completed')
   return <>
-    <PageHeading eyebrow="PROTECT YOUR ATTENTION" title={t('Focus Zone')} description="Work in focused study blocks and take a short break when you finish." />
+    <PageHeading title={t('Focus Zone')} description="Work in focused study blocks and take a short break when you finish." />
     <div className="split-layout"><Panel title="Pomodoro timer" className="focus-panel">
       <div className="focus-clock"><span className="focus-mascot"><Mascot state={breakEnd ? 'sleeping' : 'focus'} paused={paused}/></span><Pill tone="violet">{active?.status === 'paused' ? 'Paused' : breakEnd ? 'Break' : 'Study block'}</Pill>
         <div role="timer" aria-label="Time remaining">{time}</div>

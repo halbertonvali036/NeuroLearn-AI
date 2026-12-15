@@ -137,7 +137,7 @@ export default function AssessmentPage() {
   const insights = workspace.concepts.filter((concept) => result?.answers.some((answer) => answer.conceptId === concept.id))
     .sort((a, b) => a.mastery - b.mastery)
   return <>
-    <PageHeading eyebrow="ASSESS & ADAPT" title={t('Adaptive Exams')} description={t('Find out what you know and what to work on next.')} />
+    <PageHeading title={t('Adaptive Exams')} description={t('Find out what you know and what to work on next.')} />
     {attempt?.finished && result ? <>
       <Panel className="result-panel">
         <div className="between"><div className="stack compact"><Pill tone="violet">{mode === 'diagnostic' ? 'Diagnostic complete' : 'Practice complete'}</Pill>

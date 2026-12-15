@@ -16,7 +16,7 @@ function PercentTrend({ points, label, animate }: { points: { date: string; valu
         <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5"/>
         <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} tickFormatter={(value: string) => displayDay(value)}/>
         <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }}/>
-        <Tooltip labelFormatter={(value) => displayDay(String(value))} contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 12 }} itemStyle={{ color: 'var(--text)' }}/>
+        <Tooltip labelFormatter={(value) => displayDay(String(value))} contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 8 }} itemStyle={{ color: 'var(--text)' }}/>
         <Line name={label} dataKey="value" stroke="var(--chart)" strokeWidth={2.5} isAnimationActive={animate} dot={{ r: 3.5, fill: 'var(--surface)' }}/>
       </LineChart>
     </ResponsiveContainer>
@@ -41,7 +41,7 @@ export default function AnalyticsPage() {
   const previous = server.data?.studyByDay.slice(0, -7).reduce((sum, entry) => sum + entry.minutes, 0) ?? metrics.previousMinutes
   const animate = !workspace.preferences.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return <>
-    <PageHeading eyebrow="MEASURE WHAT MATTERS" title={t('Learning Analytics')} description="Understand how your practice, time and concept mastery change." />
+    <PageHeading title={t('Learning Analytics')} description="Understand how your practice, time and concept mastery change." />
     <div className="overview-grid">
       <Panel title="Mastery trend" subtitle="Average concept mastery at each completed assessment">
         {trend.length ? <PercentTrend points={trend} label={t('Subject mastery')} animate={animate}/> : <Empty title="Complete an assessment to see trends"/>}

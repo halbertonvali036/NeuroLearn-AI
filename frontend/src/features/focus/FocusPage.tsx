@@ -48,7 +48,7 @@ export default function FocusPage() {
   }
   const time = `${String(Math.floor(clock.remaining / 60)).padStart(2, '0')}:${String(clock.remaining % 60).padStart(2, '0')}`
   return <>
-    <PageHeading eyebrow="PROTECT YOUR ATTENTION" title={t('Focus Zone')} description="Make space for one thing at a time, with a short break between study blocks." />
+    <PageHeading title={t('Focus Zone')} description="Make space for one thing at a time, with a short break between study blocks." />
     <div className="split-layout">
       <Panel className="focus-panel" title="Pomodoro timer">
         <div className="focus-clock"><span className="focus-mascot"><Mascot state={clock.phase === 'break' ? 'sleeping' : 'focus'} paused={workspace.preferences.motion}/></span><Pill tone="violet">{clock.phase === 'study' ? <Timer size={15} /> : <Coffee size={15} />} {clock.phase === 'study' ? 'Study block' : 'Break'}</Pill><div role="timer" aria-label={clock.phase === 'study' ? 'Study time remaining' : 'Break time remaining'}>{time}</div><p>{clock.phase === 'study' ? 'Pick a task and give it your full attention.' : 'Step away for a moment, then come back when you’re ready.'}</p><div className="actions"><Button variant="primary" onClick={toggle}>{clock.ends ? <Pause size={18} /> : <Play size={18} />}{clock.ends ? 'Pause' : clock.id ? 'Resume' : clock.phase === 'study' ? 'Start focus' : 'Start break'}</Button><Button onClick={() => setClock(clock.phase === 'study' ? idle(study) : { phase: 'break', remaining: rest * 60 })}><RotateCcw size={16} /> Reset timer</Button></div></div>
@@ -58,7 +58,7 @@ export default function FocusPage() {
           <div className="form-grid"><label>Study minutes<select value={study} disabled={!!clock.id} onChange={(event) => { const minutes = Number(event.target.value); setStudy(minutes); if (clock.phase === 'study') setClock(idle(minutes)) }}>{Array.from({ length: 90 }, (_, index) => index + 1).map((n) => <option key={n}>{n}</option>)}</select></label><label>Break minutes<select value={rest} disabled={!!clock.id} onChange={(event) => { const minutes = Number(event.target.value); setRest(minutes); if (clock.phase === 'break') setClock({ phase: 'break', remaining: minutes * 60 }) }}>{Array.from({ length: 30 }, (_, index) => index + 1).map((n) => <option key={n}>{n}</option>)}</select></label></div>
           <label>Energy check-in (optional)<select value={energy} onChange={(event) => setEnergy(event.target.value)}><option value="">Prefer not to say</option><option>Low</option><option>Steady</option><option>High</option></select></label>
         </div></Panel>
-        <Panel title="Today’s focus"><div className="between"><strong>{today.reduce((total, item) => total + item.minutes, 0)} min</strong><Pill tone="violet">{today.length} sessions</Pill></div></Panel>
+        <Panel title="Today’s focus"><div className="between"><strong>{today.reduce((total, item) => total + item.minutes, 0)} min</strong><Pill tone="violet">{today.length === 1 ? '1 session' : `${today.length} sessions`}</Pill></div></Panel>
       </div>
     </div>
     <Panel title="Session history">{history.length ? <div className="rows">{history.map((item) => <div key={item.id} className="row"><div><strong>{item.title}</strong><p>{displayDay(item.at)}{item.energy ? ` · Energy: ${item.energy}` : ''}</p></div><Pill>{item.minutes} min</Pill></div>)}</div> : <Empty title="No completed focus sessions" />}</Panel>
