@@ -82,6 +82,11 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
   useEffect(() => {
     if (!googleClientId) return
     const clientId = googleClientId
+    // GIS validates the embedding origin. Never send the auth path, query, or recovery tokens.
+    const policy = document.createElement('meta')
+    policy.name = 'referrer'
+    policy.content = 'strict-origin'
+    document.head.appendChild(policy)
     let cancelled = false
     let observer: ResizeObserver | undefined
     void loadGoogle().then(() => {
@@ -115,7 +120,13 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
       if (cancelled) return
       setStatus('failed')
     })
-    return () => { cancelled = true; observer?.disconnect() }
+    return () => {
+      cancelled = true
+      observer?.disconnect()
+      // Removing a meta element alone doesn't restore the document's header policy.
+      policy.content = 'no-referrer'
+      policy.remove()
+    }
   }, [attempt, i18n.language])
 
   if (!googleClientId) return null
