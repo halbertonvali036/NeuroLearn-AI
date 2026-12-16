@@ -383,10 +383,33 @@ public sealed class DocumentTextExtractor(IOptions<OcrOptions> ocrOptions, ILogg
     }
 }
 
+internal static class DocumentSchema
+{
+    // Keep the host available for operator migrations without claiming jobs against a partial schema.
+    public static async Task WaitForMigrations(IServiceScopeFactory scopes, ILogger logger, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
+                if (!(await db.Database.GetPendingMigrationsAsync(ct)).Any()) return;
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Document schema check failed ({ErrorType}).", error.GetType().Name);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(10), ct);
+        }
+    }
+}
+
 public sealed class DocumentWorker(IServiceScopeFactory scopes, ILogger<DocumentWorker> logger, TimeProvider clock) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await DocumentSchema.WaitForMigrations(scopes, logger, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -515,6 +538,7 @@ public sealed class DocumentIntelligenceWorker(IServiceScopeFactory scopes, ILog
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await DocumentSchema.WaitForMigrations(scopes, logger, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -627,6 +651,7 @@ public sealed class DocumentEmbeddingWorker(IServiceScopeFactory scopes, ILogger
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await DocumentSchema.WaitForMigrations(scopes, logger, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
