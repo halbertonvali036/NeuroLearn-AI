@@ -207,7 +207,7 @@ public sealed class Notifications(LearningDb db, PlannerService planner, TimePro
         return new
         {
             Items = await query.OrderByDescending(n => n.CreatedAt).ThenBy(n => n.Id).Skip(offset).Take(limit)
-                .Select(n => new { n.Id, n.Kind, n.Title, n.ReadAt, At = n.CreatedAt }).ToArrayAsync(ct),
+                .Select(n => new { n.Id, n.Kind, n.Title, n.ClassroomId, n.ReadAt, At = n.CreatedAt }).ToArrayAsync(ct),
             Unread = await query.CountAsync(n => n.ReadAt == null, ct), Total = await query.CountAsync(ct), Offset = offset, Limit = limit
         };
     }
@@ -216,7 +216,8 @@ public sealed class Notifications(LearningDb db, PlannerService planner, TimePro
     {
         var query = db.Notifications.Where(n => n.OwnerId == owner && (!id.HasValue || n.Id == id));
         if (id.HasValue && !await query.AnyAsync(ct)) throw RequestProblem.Missing();
-        await query.Where(n => n.ReadAt == null).ExecuteUpdateAsync(update => update.SetProperty(n => n.ReadAt, clock.GetUtcNow()), ct);
+        if (await query.Where(n => n.ReadAt == null).ExecuteUpdateAsync(update => update.SetProperty(n => n.ReadAt, clock.GetUtcNow()), ct) > 0)
+            await db.InboxChanged(owner);
     }
 
     private async Task DueReminders(Guid owner, CancellationToken ct)

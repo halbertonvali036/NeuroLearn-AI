@@ -128,8 +128,7 @@ public sealed class AssessmentService(LearningDb db, CurriculumService curriculu
         var nextQuestion = history.Length < attempt.Total ? Choose(bank, catalog, target, history) : null;
         answer.NextQuestionId = attempt.CurrentQuestionId = nextQuestion?.Id;
         if (nextQuestion is null) await Finish(attempt, ct);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        await db.CommitInbox(transaction, ct);
         return Response(attempt, answer, nextQuestion);
     }
 
@@ -173,6 +172,24 @@ public sealed class AssessmentService(LearningDb db, CurriculumService curriculu
         }
         attempt.Score = LearningEngine.Score(attempt.Answers.Select(a => a.Correct));
         attempt.CompletedAt = now;
+        // Assigned attempts have a submission stub from the first question. Notify only on final grading.
+        var roomId = await (from s in db.Submissions join a in db.Assignments on s.AssignmentId equals a.Id
+            where s.AttemptId == attempt.Id && s.StudentId == attempt.OwnerId && a.IsGraded
+            select (Guid?)a.ClassroomId).SingleOrDefaultAsync(ct);
+        if (roomId is Guid room)
+        {
+            await db.LockTransaction($"classroom:{room}", ct);
+            var submitted = await (from s in db.Submissions join a in db.Assignments on s.AssignmentId equals a.Id
+                join c in db.Classrooms on a.ClassroomId equals c.Id
+                where c.Id == room && s.AttemptId == attempt.Id && s.StudentId == attempt.OwnerId &&
+                    db.Memberships.Any(m => m.ClassroomId == room && m.StudentId == attempt.OwnerId && m.AcceptedAt != null)
+                select new { c.OwnerId, a.Title, s.Id }).SingleOrDefaultAsync(ct);
+            if (submitted != null)
+            {
+                db.Notify(submitted.OwnerId, "submission", submitted.Title, submitted.Id, room);
+                db.Notify(attempt.OwnerId, "graded", $"{submitted.Title} · {attempt.Score}%", attempt.Id, room);
+            }
+        }
         attempt.MasterySnapshot = JsonSerializer.Serialize(mastery.ToDictionary(m => m.Key, m => m.Value.Score));
         db.Activity.Add(new LearningActivity { OwnerId = attempt.OwnerId, SourceId = attempt.Id, SubjectId = subject.Id,
             Title = $"{subject.Name} {attempt.Mode.ToString().ToLowerInvariant()}", Kind = "assessment", CreatedAt = now });

@@ -5,6 +5,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Button, cn } from '../../components/ui'
+import { NotificationBell } from '../../components/NotificationBell'
 import { useAdminAuth } from './auth'
 import { adminLanguages, useAdminPreferences } from './preferences'
 import { useAdminT } from './i18n'
@@ -86,6 +87,7 @@ export default function AdminLayout({ children, base = '/admin' }: { children: R
         <Button ref={menu} size="icon" variant="ghost" className="admin-menu-button" aria-label={t('Open menu')} aria-expanded={open} aria-controls="admin-sidebar" onClick={() => setOpen(true)}><Menu size={20} /></Button>
         <div className="admin-topbar-title"><ClipboardList size={16} aria-hidden="true" /><span>{t(current?.label || 'Overview')}</span></div>
         <div className="admin-topbar-actions">
+          {account && <NotificationBell key={account.userId} owner={account.userId} language={language} />}
           <label className="admin-language">
             <span className="sr-only">{t('Language')}</span>
             <select value={language} aria-label={t('Language')} onChange={(event) => setLanguage(event.target.value as typeof language)}>

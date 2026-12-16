@@ -86,6 +86,7 @@ public sealed class FocusSession : OwnedRecord
 
 public sealed class Notification : OwnedRecord
 {
+    public Guid? ClassroomId { get; set; }
     public string DeduplicationKey { get; set; } = "";
     public string Kind { get; set; } = "";
     public string Title { get; set; } = "";

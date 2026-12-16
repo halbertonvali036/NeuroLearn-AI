@@ -38,7 +38,7 @@ export type ServerFocus = {
   id: string; plannedMinutes: number; activeSeconds: number; status: FocusStatus; runningSince?: string;
   at: string; finishedAt?: string; energy?: string;
 }
-export type NotificationMessage = { id: string; kind: string; title: string; readAt?: string; at: string }
+export type NotificationMessage = { id: string; kind: string; title: string; readAt?: string; at: string; classroomId?: string }
 type ServerList<T> = { items: T[]; total: number; offset: number; limit: number }
 export type TutorConversationDto = { id: string; title: string; createdAt: string }
 export type TutorMessageDto = { id: string; text: string; role: 'user' | 'assistant'; helpful?: boolean; createdAt: string }
@@ -152,6 +152,14 @@ export async function authorized<T>(path: string, method = 'GET', body?: unknown
  * a page reload populates it via the internal silent-refresh in authorized()/refresh() above). Undefined only
  * before that has happened yet, or once signed out. */
 export const currentAccount = (): Account | undefined => token?.account
+
+export const inboxUrl = `${base}/api/v1/inbox-hub`
+export async function inboxToken(owner: string) {
+  if (token?.account.userId !== owner) throw new Error('Session changed')
+  if (Date.parse(token.expiresAt) - Date.now() < 30_000) await refresh()
+  if (token?.account.userId !== owner) throw new Error('Session changed')
+  return token.accessToken
+}
 
 export const toConcept = (value: RealConcept): Concept => ({ ...value, mastery: value.mastery ?? 0 })
 export const toCard = (value: ServerCard): Flashcard => ({ ...value, due: value.nextReview.slice(0, 10) })
@@ -292,7 +300,7 @@ export const http = {
   focus: () => authorized<{ sessions: ServerFocus[]; todayMinutes: number; weekMinutes: number }>('/focus-sessions'),
   startFocus: (minutes: number, energy?: string) => authorized<ServerFocus>('/focus-sessions', 'POST', { minutes, energy }),
   setFocus: (id: string, status: FocusStatus) => authorized<ServerFocus>(`/focus-sessions/${id}/state`, 'PUT', { status }),
-  notifications: () => authorized<ServerList<NotificationMessage> & { unread: number }>('/notifications'),
+  notifications: (offset = 0) => authorized<ServerList<NotificationMessage> & { unread: number }>(`/notifications?offset=${offset}&limit=20`),
   markRead: (id?: string) => authorized<void>(`/notifications/${id ? `${id}/read` : 'read-all'}`, 'PUT'),
   tutorConversations: () => authorized<TutorConversationDto[]>('/tutor/conversations'),
   createTutorConversation: (title: string) => authorized<{ id: string; title: string }>('/tutor/conversations', 'POST', { title }),

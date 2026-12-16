@@ -7,6 +7,7 @@ namespace NeuroLearn.Infrastructure;
 
 public record ClassroomInput([Required, StringLength(80)] string Name);
 public record InviteInput(Guid StudentId);
+public record JoinDecision(bool? Accept);
 public record AssignmentInput([Required, StringLength(80)] string Title, DateTimeOffset DueAt, Guid? AssessmentId);
 
 public sealed class Classrooms(LearningDb db, AssessmentService assessments, CurriculumService curriculum, TimeProvider clock)
@@ -78,8 +79,8 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
         return await db.Memberships.AsNoTracking().Where(m => m.ClassroomId == room && (m.AcceptedAt != null || m.CreatedAt > cutoff)).Take(200)
             .Select(m => new
             {
-                m.StudentId,
-                Name = m.AcceptedAt == null ? "" : db.Profiles.Where(p => p.UserId == m.StudentId).Select(p => p.Name).FirstOrDefault() ?? "Learner",
+                m.Id, m.StudentId, m.RequestedByStudent,
+                Name = m.AcceptedAt == null && !m.RequestedByStudent ? "" : db.Profiles.Where(p => p.UserId == m.StudentId).Select(p => p.Name).FirstOrDefault() ?? "Learner",
                 ExpiresAt = m.AcceptedAt == null ? m.CreatedAt.AddDays(InvitationDays) : (DateTimeOffset?)null,
                 Accepted = m.AcceptedAt != null, m.AcceptedAt, m.CreatedAt
             }).ToArrayAsync(ct);
@@ -89,7 +90,8 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
     {
         await using var transaction = await db.LockOwner(teacher, ct);
         await Owned(teacher, room, ct);
-        var removed = await db.Memberships.Where(m => m.ClassroomId == room && m.StudentId == studentId).ExecuteDeleteAsync(ct);
+        var removed = await db.Memberships.Where(m => m.ClassroomId == room && m.StudentId == studentId &&
+            (!m.RequestedByStudent || m.AcceptedAt != null)).ExecuteDeleteAsync(ct);
         if (removed == 0) throw RequestProblem.Missing();
         await db.Submissions.Where(s => s.StudentId == studentId &&
             db.Assignments.Any(a => a.Id == s.AssignmentId && a.ClassroomId == room)).ExecuteDeleteAsync(ct);
@@ -135,6 +137,21 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
     {
         await using var transaction = await db.LockOwner(teacher, ct);
         await Owned(teacher, room, ct);
+        await AddPending(teacher, room, student, false, ct);
+        await db.CommitInbox(transaction, ct);
+    }
+
+    public async Task RequestJoin(Guid student, Guid room, CancellationToken ct)
+    {
+        await using var transaction = await db.LockOwner(student, ct);
+        await LockRoom(room, ct);
+        var classroom = await ActiveRooms().SingleOrDefaultAsync(c => c.Id == room, ct) ?? throw RequestProblem.Missing();
+        await AddPending(classroom.OwnerId, room, student, true, ct);
+        await db.CommitInbox(transaction, ct);
+    }
+
+    private async Task AddPending(Guid teacher, Guid room, Guid student, bool requested, CancellationToken ct)
+    {
         var demo = db.UserClaims.Where(c => c.ClaimType == DemoSeed.SeedClaim);
         if (await demo.AnyAsync(c => c.UserId == teacher, ct) != await demo.AnyAsync(c => c.UserId == student, ct))
             throw RequestProblem.Missing();
@@ -147,11 +164,31 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
         {
             if (await db.Memberships.CountAsync(m => m.ClassroomId == room, ct) >= 200)
                 throw RequestProblem.Conflict("Classroom membership limit reached.");
-            db.Memberships.Add(new() { ClassroomId = room, StudentId = student, CreatedAt = clock.GetUtcNow() });
-            db.Audit.Add(new() { OwnerId = teacher, Action = "classroom.invitationCreated" });
-            await db.SaveChangesAsync(ct);
+            var pending = new Membership { ClassroomId = room, StudentId = student, CreatedAt = clock.GetUtcNow(), RequestedByStudent = requested };
+            db.Memberships.Add(pending);
+            db.Audit.Add(new() { OwnerId = requested ? student : teacher, Action = requested ? "classroom.joinRequested" : "classroom.invitationCreated" });
+            db.Notify(requested ? teacher : student, requested ? "joinRequest" : "invitation",
+                await RoomName(room, ct), pending.Id, room);
         }
-        await transaction.CommitAsync(ct);
+    }
+
+    private Task<string> RoomName(Guid room, CancellationToken ct) =>
+        db.Classrooms.Where(c => c.Id == room).Select(c => c.Name).SingleAsync(ct);
+
+    public async Task Decide(Guid teacher, Guid room, Guid request, JoinDecision input, CancellationToken ct)
+    {
+        if (input.Accept is not bool accept) throw RequestProblem.Invalid("Choose a decision.");
+        await using var transaction = await db.LockOwner(teacher, ct);
+        await Owned(teacher, room, ct);
+        var cutoff = Cutoff;
+        var member = await db.Memberships.SingleOrDefaultAsync(m => m.Id == request && m.ClassroomId == room &&
+            m.RequestedByStudent && m.AcceptedAt == null && m.CreatedAt > cutoff, ct) ?? throw RequestProblem.Missing();
+        if (accept) member.AcceptedAt = clock.GetUtcNow();
+        else db.Memberships.Remove(member);
+        var kind = accept ? "joinAccepted" : "joinRejected";
+        db.Notify(member.StudentId, kind, await RoomName(room, ct), member.Id, room);
+        db.Audit.Add(new() { OwnerId = teacher, Action = $"classroom.{kind}" });
+        await db.CommitInbox(transaction, ct);
     }
 
     public async Task<object> Memberships(Guid student, CancellationToken ct)
@@ -162,7 +199,7 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
             let active = teachers.Contains(room.OwnerId)
             where member.StudentId == student && (member.AcceptedAt != null || (active && member.CreatedAt > cutoff))
             orderby member.CreatedAt descending
-            select new { room.Id, room.Name, member.AcceptedAt, Active = active,
+            select new { room.Id, room.Name, member.AcceptedAt, member.RequestedByStudent, Active = active,
                 Teacher = db.Profiles.Where(p => p.UserId == room.OwnerId).Select(p => p.Name).FirstOrDefault() ?? "Teacher",
                 ExpiresAt = member.AcceptedAt == null ? member.CreatedAt.AddDays(InvitationDays) : (DateTimeOffset?)null }
         ).ToArrayAsync(ct);
@@ -175,21 +212,29 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
         var cutoff = Cutoff;
         var activeRooms = ActiveRooms();
         var member = await db.Memberships.SingleOrDefaultAsync(m => m.ClassroomId == room && m.StudentId == student &&
-            (m.AcceptedAt != null || m.CreatedAt > cutoff) && activeRooms.Any(c => c.Id == room), ct)
+            (m.AcceptedAt != null || (!m.RequestedByStudent && m.CreatedAt > cutoff)) && activeRooms.Any(c => c.Id == room), ct)
             ?? throw RequestProblem.Missing();
-        member.AcceptedAt ??= clock.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (member.AcceptedAt == null)
+        {
+            member.AcceptedAt = clock.GetUtcNow();
+            var classroom = await activeRooms.SingleAsync(c => c.Id == room, ct);
+            db.Notify(classroom.OwnerId, "invitationAccepted", classroom.Name, member.Id, room);
+        }
+        await db.CommitInbox(transaction, ct);
     }
 
     public async Task Leave(Guid student, Guid room, CancellationToken ct)
     {
         await using var transaction = await db.LockOwner(student, ct);
         await LockRoom(room, ct);
-        var removed = await db.Memberships.Where(m => m.ClassroomId == room && m.StudentId == student).ExecuteDeleteAsync(ct);
-        if (removed == 0) throw RequestProblem.Missing();
+        var member = await db.Memberships.SingleOrDefaultAsync(m => m.ClassroomId == room && m.StudentId == student, ct)
+            ?? throw RequestProblem.Missing();
+        db.Memberships.Remove(member);
+        var classroom = await db.Classrooms.SingleAsync(c => c.Id == room, ct);
+        db.Notify(classroom.OwnerId, member.AcceptedAt != null ? "memberLeft" : member.RequestedByStudent ? "requestWithdrawn" : "invitationDeclined",
+            classroom.Name, member.Id, room);
         await db.Submissions.Where(s => s.StudentId == student && db.Assignments.Any(a => a.Id == s.AssignmentId && a.ClassroomId == room)).ExecuteDeleteAsync(ct);
-        await transaction.CommitAsync(ct);
+        await db.CommitInbox(transaction, ct);
     }
 
     public async Task<object> CreateAssignment(Guid teacher, Guid room, AssignmentInput input, CancellationToken ct)
@@ -209,8 +254,9 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
         var row = new Assignment { ClassroomId = room, AssessmentId = input.AssessmentId, IsGraded = input.AssessmentId.HasValue,
             Title = CurriculumService.Required(input.Title, 80), DueAt = input.DueAt.ToUniversalTime() };
         db.Assignments.Add(row);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        var students = await db.Memberships.Where(m => m.ClassroomId == room && m.AcceptedAt != null).Select(m => m.StudentId).ToListAsync(ct);
+        foreach (var student in students) db.Notify(student, "assignment", row.Title, row.Id, room);
+        await db.CommitInbox(transaction, ct);
         return new { row.Id, row.Title, row.DueAt, row.AssessmentId };
     }
 
@@ -285,9 +331,13 @@ public sealed class Classrooms(LearningDb db, AssessmentService assessments, Cur
         var assignment = await AssignedTo(student, room, id, ct);
         if (assignment.IsGraded) throw RequestProblem.Conflict("Complete the assigned assessment to submit it.");
         if (!await db.Submissions.AnyAsync(s => s.AssignmentId == id && s.StudentId == student, ct))
-            db.Submissions.Add(new() { AssignmentId = id, StudentId = student });
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        {
+            var submission = new Submission { AssignmentId = id, StudentId = student };
+            db.Submissions.Add(submission);
+            var teacher = await ActiveRooms().Where(c => c.Id == room).Select(c => c.OwnerId).SingleAsync(ct);
+            db.Notify(teacher, "submission", assignment.Title, submission.Id, room);
+        }
+        await db.CommitInbox(transaction, ct);
     }
 
     private sealed class SubmissionStatus

@@ -71,8 +71,12 @@ public sealed class TeacherApplications(LearningDb db, UserManager<User> users, 
         };
         db.TeacherApplications.Add(row);
         db.Audit.Add(new() { OwnerId = owner, Action = "teacherApplication.submitted" });
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        var reviewers = await (from link in db.UserRoles join role in db.Roles on link.RoleId equals role.Id
+            join reviewer in db.Users on link.UserId equals reviewer.Id
+            where role.Name == AdminRoleNames.SuperAdmin && reviewer.DisabledAt == null
+            select link.UserId).ToListAsync(ct);
+        foreach (var reviewer in reviewers) db.Notify(reviewer, "teacherApplication", row.FullName, row.Id);
+        await db.CommitInbox(transaction, ct);
         return await GetDtoAsync(row.Id, ct);
     }
 
@@ -133,8 +137,8 @@ public sealed class TeacherApplications(LearningDb db, UserManager<User> users, 
         row.Status = TeacherApplicationStatus.Approved;
         row.ReviewNote = Clean(note); row.ReviewedBy = actor.Id; row.ReviewedAt = Now; row.UpdatedAt = Now;
         await WriteAdminAuditAsync(actor, "teacherApplication.approved", row, new { row.ReviewNote }, ct);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        db.Notify(row.OwnerId, "teacherApproved", row.SubjectArea, row.Id);
+        await db.CommitInbox(transaction, ct);
         return await GetDtoAsync(row.Id, ct);
     }
 
@@ -149,8 +153,8 @@ public sealed class TeacherApplications(LearningDb db, UserManager<User> users, 
         row.Status = TeacherApplicationStatus.Rejected;
         row.ReviewNote = Clean(note); row.ReviewedBy = actor.Id; row.ReviewedAt = Now; row.UpdatedAt = Now;
         await WriteAdminAuditAsync(actor, "teacherApplication.rejected", row, new { row.ReviewNote }, ct);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        db.Notify(row.OwnerId, "teacherRejected", row.SubjectArea, row.Id);
+        await db.CommitInbox(transaction, ct);
         return await GetDtoAsync(row.Id, ct);
     }
 

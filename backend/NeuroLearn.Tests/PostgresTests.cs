@@ -478,8 +478,14 @@ public sealed class PostgresTests
             fullName = "Example Teacher", institution = "Example School", subjectArea = "Programming",
             motivation = "I teach programming through practical exercises and guided review."
         })).Body.GetProperty("id").GetGuid();
+        static async Task<JsonElement[]> Inbox(HttpClient client, string kind) =>
+            (await Call(client, "GET", "/notifications")).Body.GetProperty("items").EnumerateArray()
+                .Where(item => item.GetProperty("kind").GetString() == kind).ToArray();
+        Assert.Single(await Inbox(reviewer, "teacherApplication"));
+        Assert.Empty(await Inbox(unrelated, "teacherApplication"));
         await Call(reviewer, "POST", $"/admin/teacher-applications/{application}/approve", new { note = "approved" });
         Authenticate(teacher, (await Call(teacher, "POST", "/auth/login", new { email = teacherEmail, Password })).Body);
+        Assert.Single(await Inbox(teacher, "teacherApproved"));
         var room = (await Call(teacher, "POST", "/teacher/classrooms", new { name = "Fictional classroom" })).Body.GetProperty("id").GetGuid();
         var subject = await Subject(teacher);
         var concept = await Concept(teacher, subject, "Loops");
@@ -501,6 +507,8 @@ public sealed class PostgresTests
         await Call(student, "PUT", $"/classrooms/{room}/membership");
         await AssertStatus(unrelated.GetAsync($"/api/v1/classrooms/{room}/assignments"), HttpStatusCode.NotFound);
         var started = (await Call(student, "POST", $"/classrooms/{room}/assignments/{assignment}/session")).Body;
+        Assert.Empty(await Inbox(teacher, "submission"));
+        Assert.Empty(await Inbox(student, "assignment"));
         var question = started.GetProperty("question");
         Assert.NotEqual(subject, question.GetProperty("subjectId").GetGuid());
         await AssertStatus(teacher.GetAsync($"/api/v1/subjects/{question.GetProperty("subjectId").GetGuid()}"), HttpStatusCode.NotFound);
@@ -509,8 +517,37 @@ public sealed class PostgresTests
         var (progress, _) = await Call(teacher, "GET", $"/teacher/classrooms/{room}/progress");
         Assert.True(progress.GetProperty("submissions")[0].GetProperty("completed").GetBoolean());
         Assert.Equal("Loops", progress.GetProperty("weaknesses")[0].GetProperty("concept").GetString());
+        Assert.Single(await Inbox(teacher, "submission"));
+        Assert.Single(await Inbox(student, "graded"));
         await Call(student, "DELETE", $"/classrooms/{room}/membership");
         Assert.Empty((await Call(teacher, "GET", $"/teacher/classrooms/{room}/progress")).Body.GetProperty("submissions").EnumerateArray());
+        async Task<Guid> Request()
+        {
+            await Call(student, "POST", $"/classrooms/{room}/requests");
+            return (await Call(teacher, "GET", $"/teacher/classrooms/{room}/roster")).Body[0].GetProperty("id").GetGuid();
+        }
+        var request = await Request();
+        Assert.Equal(request, await Request());
+        var alert = Assert.Single(await Inbox(teacher, "joinRequest")).GetProperty("id").GetGuid();
+        Assert.Empty(await Inbox(unrelated, "joinRequest"));
+        await AssertStatus(unrelated.PutAsync($"/api/v1/notifications/{alert}/read", null), HttpStatusCode.NotFound);
+        await AssertStatus(student.PutAsync($"/api/v1/classrooms/{room}/membership", null), HttpStatusCode.NotFound);
+        await Call(teacher, "PUT", $"/teacher/classrooms/{room}/requests/{request}", new { accept = false });
+        Assert.Single(await Inbox(student, "joinRejected"));
+        var next = await Request();
+        await AssertStatus(teacher.PutAsJsonAsync($"/api/v1/teacher/classrooms/{room}/requests/{request}", new { accept = true }), HttpStatusCode.NotFound);
+        await Call(teacher, "PUT", $"/teacher/classrooms/{room}/requests/{next}", new { accept = true });
+        Assert.Single(await Inbox(student, "joinAccepted"));
+        var task = (await Call(teacher, "POST", $"/teacher/classrooms/{room}/assignments",
+            new { title = "Read chapter", dueAt = DateTimeOffset.UtcNow.AddDays(1) })).Body.GetProperty("id").GetGuid();
+        Assert.Single(await Inbox(student, "assignment"));
+        Assert.Empty(await Inbox(unrelated, "assignment"));
+        for (var i = 0; i < 2; i++) await Call(student, "PUT", $"/classrooms/{room}/assignments/{task}/completion");
+        Assert.Equal(2, (await Inbox(teacher, "submission")).Length);
+        await Call(teacher, "PUT", $"/notifications/{alert}/read");
+        Assert.Single(await Inbox(teacher, "joinRequest"), item => item.GetProperty("readAt").ValueKind == JsonValueKind.String);
+        await Call(teacher, "PUT", "/notifications/read-all");
+        Assert.Equal(0, (await Call(teacher, "GET", "/notifications")).Body.GetProperty("unread").GetInt32());
     }
 
     [PostgresFact]
@@ -928,6 +965,8 @@ public sealed class PostgresTests
         var rejected = (await Call(admin, "POST", $"/admin/teacher-applications/{firstApp}/reject",
             new { note = "Please add more detail." })).Body;
         Assert.Equal("Rejected", rejected.GetProperty("status").GetString());
+        Assert.Contains((await Call(first, "GET", "/notifications")).Body.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("kind").GetString() == "teacherRejected");
         await AssertStatus(first.SendAsync(Message("DELETE", $"/teacher-applications/{firstApp}")), HttpStatusCode.Conflict);
 
         var resubmitted = (await Call(first, "POST", "/teacher-applications",

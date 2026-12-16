@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { notifyApiError, useAccount, useApp } from '../../app/store'
 import { Button, ErrorState, Panel, Pill, Skeleton } from '../../components/ui'
 import type { StartAssessmentResult } from '../../services/contracts'
@@ -12,6 +13,11 @@ export function StudentClassrooms() {
   const account = useAccount()
   const queryClient = useQueryClient()
   const rooms = useQuery({ queryKey: ['student-classrooms', account?.userId], queryFn: classroomApi.memberships })
+  const [params] = useSearchParams()
+  const request = useMutation({
+    mutationFn: classroomApi.request,
+    onSuccess: async () => { await rooms.refetch() },
+  })
   const change = useMutation({
     mutationFn: ({ id, accept }: { id: string; accept: boolean }) => classroomApi.membership(id, accept),
     onSettled: async (_, __, { id }) => {
@@ -25,6 +31,16 @@ export function StudentClassrooms() {
       void queryClient.invalidateQueries({ queryKey: ['student-assignments'] })
     }} disabled={rooms.isFetching}>{t('Refresh')}</Button>}>
     <label>{t('Learner ID')}<input readOnly value={account?.userId ?? ''} onFocus={(event) => event.target.select()} /></label>
+    <form className="teacher-inline-form" onSubmit={event => {
+      event.preventDefault()
+      const form = event.currentTarget
+      request.mutate(String(new FormData(form).get('room')).trim(), { onSuccess: () => form.reset() })
+    }}>
+      <label>{t('Classroom ID')}<input name="room" required maxLength={36} pattern="[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}" /></label>
+      <Button size="small" type="submit" disabled={request.isPending}>{t('Request to join')}</Button>
+    </form>
+    <p className="muted">{t('Requesting to join shares your name with the teacher and allows them to see your classroom work after approval.')}</p>
+    {request.error && <p role="alert">{request.error.message}</p>}
     {change.error && <p role="alert" className="teacher-notice teacher-notice-error">{change.error.message}</p>}
     {rooms.isLoading ? <Skeleton label={t('Loading classrooms…')} />
       : rooms.isError ? <ErrorState message={rooms.error.message} retry={() => void rooms.refetch()} />
@@ -32,16 +48,17 @@ export function StudentClassrooms() {
           <div className="teacher-form-actions">
             <div><strong>{room.name}</strong> · {room.teacher}</div>
             <div className="actions">
-              {!room.acceptedAt && <Button size="small" variant="primary" disabled={change.isPending}
+              {!room.acceptedAt && room.requestedByStudent && <Pill tone="amber">{t('Pending')}</Pill>}
+              {!room.acceptedAt && !room.requestedByStudent && <Button size="small" variant="primary" disabled={change.isPending}
                 onClick={() => change.mutate({ id: room.id, accept: true })}>{t('Accept invitation')}</Button>}
               <Button size="small" variant="ghost" disabled={change.isPending} onClick={() => {
                 if (!room.acceptedAt || window.confirm(t('Leave this classroom? Your classroom submissions will be removed.')))
                   change.mutate({ id: room.id, accept: false })
-              }}>{room.acceptedAt ? t('Leave classroom') : t('Decline')}</Button>
+              }}>{room.acceptedAt ? t('Leave classroom') : room.requestedByStudent ? t('Withdraw request') : t('Decline')}</Button>
             </div>
           </div>
           {!room.active ? <p className="muted">{t('This classroom is currently unavailable.')}</p>
-            : room.acceptedAt ? <StudentAssignments room={room.id} /> : <p className="muted">
+            : room.acceptedAt ? <StudentAssignments key={String(params.get('room') === room.id)} room={room.id} expanded={params.get('room') === room.id} /> : <p className="muted">
             {t('Joining shares your display name, classroom assignment progress and scores with this teacher.')}
             {room.expiresAt && <> {t('Expires')}: {new Date(room.expiresAt).toLocaleString(i18n.language)}</>}
           </p>}
@@ -49,9 +66,9 @@ export function StudentClassrooms() {
   </Panel>
 }
 
-function StudentAssignments({ room }: { room: string }) {
+function StudentAssignments({ room, expanded }: { room: string; expanded: boolean }) {
   const { t, i18n } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(expanded)
   const tasks = useQuery({ queryKey: ['student-assignments', room], queryFn: () => classroomApi.assignments(room), enabled: open })
   const complete = useMutation({
     mutationFn: (id: string) => classroomApi.complete(room, id),

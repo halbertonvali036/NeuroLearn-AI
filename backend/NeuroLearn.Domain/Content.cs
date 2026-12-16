@@ -129,6 +129,7 @@ public sealed class Classroom : OwnedRecord
 
 public sealed class Membership : Record
 {
+    public bool RequestedByStudent { get; set; }
     public Guid ClassroomId { get; set; }
     public Guid StudentId { get; set; }
     public DateTimeOffset? AcceptedAt { get; set; }

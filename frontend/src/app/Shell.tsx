@@ -1,5 +1,5 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
-import { useQuery } from '@tanstack/react-query'
+import { NotificationBell } from '../components/NotificationBell'
 import { Accessibility, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, FileText, Globe2, GraduationCap, Languages, Layers, LayoutDashboard, LogOut, Menu, MessageSquare, Moon, Network, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Timer, User, X } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +7,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Brand } from '../components/Brand'
 import { ProfileAvatar } from '../components/Avatar'
 import { GalaxySky } from '../components/GalaxySky'
-import { Button, ErrorState, Modal, Pill, Skeleton, cn } from '../components/ui'
+import { Button, Modal, Pill, Skeleton, cn } from '../components/ui'
 import { displayDay } from '../domain/learning'
 import { learningMetrics } from '../domain/metrics'
 import { languages, usePreferences } from './preferences'
@@ -64,8 +64,6 @@ export default function Shell() {
   const main = useRef<HTMLElement>(null)
   const previousPath = useRef(location.pathname)
   const deadlines = preferences.notifications ? learningMetrics(workspace).upcoming : []
-  const inbox = useQuery({ queryKey: ['notifications'], queryFn: http.notifications, enabled: backendMode && (preferences.notifications || notifications),
-    refetchInterval: preferences.notifications ? 45_000 : false })
   const profile = workspace.profile?.name || (backendMode ? t('Student workspace') : 'Alex Morgan')
   const initials = profile.trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join('')
   const role = backendMode ? t(account && isTeacher(account) ? 'Teacher' : 'Student') : t('Demo student')
@@ -79,10 +77,6 @@ export default function Shell() {
   const choose = (path: string) => { setSearch(false); setTerm(''); navigate(path) }
   async function signOut() {
     try { await http.logout(); useApp.getState().signedOut() }
-    catch (error) { notifyApiError(error) }
-  }
-  async function markRead(id?: string) {
-    try { await http.markRead(id); await inbox.refetch() }
     catch (error) { notifyApiError(error) }
   }
   useEffect(() => {
@@ -146,7 +140,8 @@ export default function Shell() {
           <Dropdown.Root><Dropdown.Trigger asChild><Button size="icon" variant="ghost" aria-label={t('Language')}><Globe2 size={18} /></Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}><Dropdown.Label className="dropdown-label">{t('Language')}</Dropdown.Label><Dropdown.RadioGroup value={preferences.language} onValueChange={(code) => { const selected = languages.find((language) => language.code === code); if (selected) set({ language: selected.code }) }}>{languages.map((language) => <Dropdown.RadioItem key={language.code} className="dropdown-item" value={language.code}><Dropdown.ItemIndicator>✓</Dropdown.ItemIndicator>{language.name}</Dropdown.RadioItem>)}</Dropdown.RadioGroup></Dropdown.Content></Dropdown.Portal>
           </Dropdown.Root>
-          <Button size="icon" variant="ghost" className="bell-button" aria-label={t('Notifications')} onClick={() => { setNotifications(true); setSeen(true) }}><Bell size={19} />{(backendMode ? !!inbox.data?.unread : !seen && !!deadlines.length) && <i />}</Button>
+          {backendMode ? account && <NotificationBell key={account.userId} owner={account.userId} /> :
+            <Button size="icon" variant="ghost" className="bell-button" aria-label={t('Notifications')} onClick={() => { setNotifications(true); setSeen(true) }}><Bell size={19} />{!seen && !!deadlines.length && <i />}</Button>}
           <Dropdown.Root><Dropdown.Trigger asChild><Button className="profile-trigger" variant="ghost" aria-label={t('Profile menu')}><ProfileAvatar userId={account?.userId} name={profile} hasAvatar={workspace.profile?.hasAvatar} version={workspace.profile?.avatarVersion} fallback={initials || <User size={15} />} aria-hidden /><span className="profile-name"><strong>{profile}</strong><small>{t(backendMode ? 'Workspace' : 'Demo student')}</small></span><ChevronDown size={14} className="profile-chevron" /></Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}>
               <Dropdown.Label className="dropdown-label">{profile}</Dropdown.Label>
@@ -169,14 +164,8 @@ export default function Shell() {
       <form onSubmit={(event) => { event.preventDefault(); if (items[0]) choose(items[0].path) }}><label className="search-input"><Search size={18} /><span className="sr-only">{t('Search workspace')}</span><input autoFocus placeholder={t('Search anything…')} value={term} onChange={(event) => setTerm(event.target.value)} /><Button type="button" size="icon" variant="ghost" aria-label={t('Clear search')} onClick={() => setTerm('')}><X size={15} /></Button></label></form>
       <div className="search-results">{items.length ? items.map(({ name, category, icon: Icon, path }) => <button className="row search-result" type="button" key={path} onClick={() => choose(path)}><span className="row-label"><Icon size={17} />{name}</span><small>{category}</small></button>) : <p className="muted">{t('No matching pages or records.')}</p>}</div>
     </Modal>
-    <Modal open={notifications} onOpenChange={setNotifications} title={t('Notifications')} description={backendMode ? t('Updates from your learning workspace.') : t('Upcoming deadlines from your local study planner.')}>
-      {backendMode ? inbox.isPending ? <Skeleton label={t('Loading notifications')} /> : inbox.isError ? <ErrorState message={t('Could not load notifications.')} retry={() => void inbox.refetch()} />
-        : inbox.data.items.length ? <div className="rows">
-          {!!inbox.data.unread && <Button size="small" onClick={() => void markRead()}>{t('Mark all as read')}</Button>}
-          {inbox.data.items.map((item) => <div className="row" key={item.id}><strong>{item.title}</strong>
-            {item.readAt ? <Pill>{t('Read')}</Pill> : <Button size="small" onClick={() => void markRead(item.id)}>{t('Mark as read')}</Button>}</div>)}
-        </div> : <p className="muted">{t('You’re all caught up.')}</p>
-        : deadlines.length ? <div className="rows">{deadlines.map((task) => <Link className="row" key={task.id} to={`/app/planner?date=${task.date}`} onClick={() => setNotifications(false)}><strong>{task.title}</strong><Pill>{displayDay(task.date)}</Pill></Link>)}</div> : <p className="muted">{preferences.notifications ? t('You’re all caught up.') : t('Deadline notifications are disabled in Settings.')}</p>}
+    <Modal open={notifications} onOpenChange={setNotifications} title={t('Notifications')} description={t('Upcoming deadlines from your local study planner.')}>
+      {deadlines.length ? <div className="rows">{deadlines.map((task) => <Link className="row" key={task.id} to={`/app/planner?date=${task.date}`} onClick={() => setNotifications(false)}><strong>{task.title}</strong><Pill>{displayDay(task.date)}</Pill></Link>)}</div> : <p className="muted">{preferences.notifications ? t('You’re all caught up.') : t('Deadline notifications are disabled in Settings.')}</p>}
     </Modal>
   </div>
 }

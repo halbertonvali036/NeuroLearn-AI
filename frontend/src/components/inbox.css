@@ -1,0 +1,16 @@
+.inbox-count:not(:empty) {
+  position: absolute; right: -4px; top: -3px; min-width: 17px; padding: 1px 4px; border-radius: 12px;
+  font: 700 11px/15px system-ui; background: #7143d8; color: white; box-shadow: 0 0 0 2px var(--surface);
+}
+.inbox-menu { width: min(370px, calc(100vw - 24px)); max-height: min(65vh, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; z-index: 100; font-size: 14px; }
+.inbox-head, .inbox-row, .inbox-pages { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.inbox-head { font-weight: 650; padding: 8px; }
+.inbox-menu [role="menuitem"] { display: block; cursor: pointer; color: inherit; padding: 9px; border-radius: 8px; outline: none; text-decoration: none; }
+.inbox-menu [data-highlighted] { background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.inbox-row { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.inbox-row > :first-child { flex: 1; padding: 10px; }
+.inbox-row[data-unread="true"] { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.inbox-row[data-unread="false"] strong { font-weight: 400; }
+.inbox-menu time { display: block; font-size: 12px; opacity: .75; margin-top: 4px; }
+.inbox-menu p { padding: 12px; }
+.inbox-pages, .inbox-head [role="menuitem"] { font-size: 12px; color: var(--primary); }

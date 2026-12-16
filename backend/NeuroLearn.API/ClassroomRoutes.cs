@@ -7,6 +7,8 @@ public static class ClassroomRoutes
     public static void MapClassrooms(this RouteGroupBuilder root)
     {
         var teacher = root.MapGroup("/teacher/classrooms").WithTags("Teacher classrooms").RequireAuthorization("classroomTeacher");
+        teacher.MapPut("/{id:guid}/requests/{request:guid}", async (Guid id, Guid request, JoinDecision input, HttpContext http, Classrooms service, CancellationToken ct) =>
+        { await service.Decide(http.User.Owner(), id, request, input, ct); return Results.NoContent(); });
         teacher.MapGet("", (HttpContext http, Classrooms service, CancellationToken ct) => service.List(http.User.Owner(), ct));
         teacher.MapPost("", (ClassroomInput input, HttpContext http, Classrooms service, CancellationToken ct) => service.Create(http.User.Owner(), input, ct));
         teacher.MapPut("/{id:guid}", (Guid id, ClassroomInput input, HttpContext http, Classrooms service, CancellationToken ct) =>
@@ -27,6 +29,8 @@ public static class ClassroomRoutes
         teacher.MapGet("/{id:guid}/progress", (Guid id, HttpContext http, Classrooms service, CancellationToken ct) => service.Progress(http.User.Owner(), id, ct));
 
         var member = root.MapGroup("/classrooms").WithTags("Classroom membership").RequireAuthorization();
+        member.MapPost("/{id:guid}/requests", async (Guid id, HttpContext http, Classrooms service, CancellationToken ct) =>
+        { await service.RequestJoin(http.User.Owner(), id, ct); return Results.NoContent(); }).RequireRateLimiting("invitations");
         member.MapGet("/memberships", (HttpContext http, Classrooms service, CancellationToken ct) => service.Memberships(http.User.Owner(), ct));
         member.MapPut("/{id:guid}/membership", async (Guid id, HttpContext http, Classrooms service, CancellationToken ct) =>
         { await service.Accept(http.User.Owner(), id, ct); return Results.NoContent(); });

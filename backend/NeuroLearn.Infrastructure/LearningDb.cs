@@ -8,7 +8,12 @@ using NpgsqlTypes;
 
 namespace NeuroLearn.Infrastructure;
 
-public sealed class LearningDb(DbContextOptions<LearningDb> options) :
+public interface IInboxSignal
+{
+    Task Changed(Guid owner, bool signInRequired);
+}
+
+public sealed class LearningDb(DbContextOptions<LearningDb> options, IInboxSignal? inbox = null) :
     IdentityDbContext<User, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
     public DbSet<UserProfile> Profiles => Set<UserProfile>();
@@ -34,6 +39,25 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) :
     public DbSet<CardReview> Reviews => Set<CardReview>();
     public DbSet<FocusSession> Focus => Set<FocusSession>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    private readonly Dictionary<Guid, bool> recipients = [];
+
+    internal void Notify(Guid owner, string kind, string title, Guid eventId, Guid? room = null)
+    {
+        Notifications.Add(new Notification { OwnerId = owner, Kind = kind, Title = title,
+            ClassroomId = room, DeduplicationKey = $"{kind}:{eventId:N}" });
+        recipients[owner] = kind == "teacherApproved" || recipients.GetValueOrDefault(owner);
+    }
+
+    internal Task InboxChanged(Guid owner, bool signInRequired = false) =>
+        inbox?.Changed(owner, signInRequired) ?? Task.CompletedTask;
+
+    internal async Task CommitInbox(IDbContextTransaction transaction, CancellationToken ct)
+    {
+        await SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await Task.WhenAll(recipients.Select(pair => InboxChanged(pair.Key, pair.Value)));
+        recipients.Clear();
+    }
     public DbSet<AuditEvent> Audit => Set<AuditEvent>();
     public DbSet<LearningDocument> Documents => Set<LearningDocument>();
     public DbSet<DocumentSection> Sections => Set<DocumentSection>();

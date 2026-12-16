@@ -2,7 +2,7 @@ import { ClipboardList, GraduationCap, LogOut, Plus, RefreshCw, Save, Trash2, Us
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { classroomApi } from './classroomApi'
 import { StudentClassrooms } from './StudentClassrooms'
 import { notifyApiError, useAccount, useApp } from '../../app/store'
@@ -101,7 +101,9 @@ function TeacherWorkspace() {
   const queryClient = useQueryClient()
   const tokenHasTeacherRole = !!account && isTeacher(account)
   const classrooms = useQuery({ queryKey: ['classrooms'], queryFn: http.classrooms, enabled: tokenHasTeacherRole })
-  const [selectedId, setSelectedId] = useState<string>()
+  const [params, setParams] = useSearchParams()
+  const selectedId = params.get('room')
+  const setSelectedId = (room?: string) => setParams(room ? { room } : {}, { replace: true })
   const [creating, setCreating] = useState(false)
   const selected = classrooms.data?.find((room) => room.id === selectedId) ?? classrooms.data?.[0]
   const create = useMutation({
@@ -211,7 +213,15 @@ function RosterPanel({ room }: { room: ClassroomSummary }) {
     mutationFn: (studentId: string) => http.removeMember(room.id, studentId),
     onSuccess: async () => { notify(t('Learner removed from the classroom.')); await Promise.all([queryClient.invalidateQueries({ queryKey: ['roster', room.id] }), queryClient.invalidateQueries({ queryKey: ['classrooms'] }), queryClient.invalidateQueries({ queryKey: ['classroom-progress', room.id] }), queryClient.invalidateQueries({ queryKey: ['teacher-assignments', room.id] })]) },
   })
+  const decision = useMutation({
+    mutationFn: ({ id, accept }: { id: string; accept: boolean }) => classroomApi.decide(room.id, id, accept),
+    onSettled: async () => {
+      await Promise.all([['roster', room.id], ['classrooms'], ['classroom-progress', room.id]].map(queryKey => queryClient.invalidateQueries({ queryKey })))
+    },
+  })
   return <Panel title={t('Roster')} subtitle={t('Ask for the learner ID shown under My classrooms. Invitations expire in seven days.')}>
+    <label>{t('Classroom ID')}<input readOnly value={room.id} onFocus={event => event.target.select()} /></label>
+    {decision.error && <p role="alert">{decision.error.message}</p>}
     <form className="teacher-inline-form" onSubmit={(event) => {
       event.preventDefault()
       const form = event.currentTarget
@@ -230,9 +240,12 @@ function RosterPanel({ room }: { room: ClassroomSummary }) {
               <thead><tr><th>{t('Learner')}</th><th>{t('Status')}</th><th aria-label={t('Actions')} /></tr></thead>
               <tbody>{roster.data.map((member) => <tr key={member.studentId}>
                 <td><strong>{member.name || member.studentId}</strong></td>
-                <td><Pill tone={member.accepted ? 'green' : 'amber'}>{member.accepted ? t('Accepted') : t('Invited')}</Pill>
+                <td><Pill tone={member.accepted ? 'green' : 'amber'}>{member.accepted ? t('Accepted') : member.requestedByStudent ? t('Pending') : t('Invited')}</Pill>
                   {member.expiresAt && <div>{t('Expires')}: {formatDateTime(member.expiresAt, i18n.language)}</div>}</td>
-                <td><Button size="small" variant="ghost" onClick={() => remove.mutate(member.studentId)} disabled={remove.isPending}><Trash2 size={14} />{member.accepted ? t('Remove') : t('Revoke invitation')}</Button></td>
+                <td>{member.requestedByStudent && !member.accepted ? <div className="actions">
+                  <Button size="small" disabled={decision.isPending} onClick={() => decision.mutate({ id: member.id, accept: true })}>{t('Approve')}</Button>
+                  <Button size="small" variant="ghost" disabled={decision.isPending} onClick={() => decision.mutate({ id: member.id, accept: false })}>{t('Reject')}</Button>
+                </div> : <Button size="small" variant="ghost" onClick={() => remove.mutate(member.studentId)} disabled={remove.isPending}><Trash2 size={14} />{member.accepted ? t('Remove') : t('Revoke invitation')}</Button>}</td>
               </tr>)}</tbody>
             </table></div>)}
     </div>

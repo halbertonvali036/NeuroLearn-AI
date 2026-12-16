@@ -32,7 +32,10 @@ if (crossSite && !secureCookie) throw new InvalidOperationException("Cross-site 
 builder.Services.AddSingleton(new SessionCookies(secureCookie, crossSite ? SameSiteMode.None : SameSiteMode.Strict, origins.ToHashSet(StringComparer.OrdinalIgnoreCase)));
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.WithOrigins(origins)
     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
-    .WithHeaders("Authorization", "Content-Type", "X-NeuroLearn-Session").AllowCredentials()));
+    .WithHeaders("Authorization", "Content-Type", "X-NeuroLearn-Session", "X-SignalR-User-Agent", "X-Requested-With").AllowCredentials()));
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, InboxUserId>();
+builder.Services.AddSingleton<IInboxSignal, InboxSignal>();
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 6 * 1024 * 1024);
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 5 * 1024 * 1024);
 builder.Services.AddSingleton(TimeProvider.System);
@@ -408,6 +411,13 @@ if (app.Environment.IsDevelopment())
 }
 app.MapAuth();
 app.MapAdmin();
+app.MapHub<InboxHub>("/api/v1/inbox-hub", options =>
+{
+    // Long polling keeps bearer tokens in headers and revalidates sessions on every poll.
+    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+    options.LongPolling.PollTimeout = TimeSpan.FromSeconds(25);
+    options.CloseOnAuthenticationExpiration = true;
+}).RequireAuthorization();
 app.MapGet("/api/v1/admin/ai/providers", async (LearningDb db, AiCircuitBreaker breaker, IEnumerable<IAiProvider> providers,
     Microsoft.Extensions.Options.IOptions<AiProviderOptions> options, int days, CancellationToken ct) =>
 {

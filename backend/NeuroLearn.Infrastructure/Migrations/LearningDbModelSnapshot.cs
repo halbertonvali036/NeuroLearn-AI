@@ -1241,6 +1241,9 @@ namespace NeuroLearn.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("RequestedByStudent")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid");
 
@@ -1258,6 +1261,9 @@ namespace NeuroLearn.Infrastructure.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClassroomId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
