@@ -89,6 +89,7 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
     document.head.appendChild(policy)
     let cancelled = false
     let observer: ResizeObserver | undefined
+    let appearance: MutationObserver | undefined
     void loadGoogle().then(() => {
       if (cancelled || !host.current || !window.google?.accounts?.id) return
       window.google.accounts.id.initialize({
@@ -100,22 +101,28 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
         },
       })
       const element = host.current
+      let lastStyle = ''
       const render = () => {
+        const width = Math.min(400, element.clientWidth)
+        const theme = document.documentElement.classList.contains('dark') ? 'filled_black' : 'outline'
+        if (!width || lastStyle === `${width}:${theme}`) return
+        lastStyle = `${width}:${theme}`
         element.replaceChildren()
         window.google?.accounts.id.renderButton(element, {
-          type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'rectangular',
-          logo_alignment: 'left', width: Math.min(400, element.clientWidth), locale: i18n.language,
+          type: 'standard', theme, size: 'large', text: 'continue_with', shape: 'pill',
+          logo_alignment: 'center', width, locale: i18n.language,
         })
+        const frame = element.querySelector('iframe')
+        if (frame) frame.addEventListener('load', () => {
+          if (!cancelled && element.contains(frame)) setStatus('ready')
+        }, { once: true })
+        else setStatus('ready')
       }
       render()
-      let width = element.clientWidth
-      observer = new ResizeObserver(() => {
-        if (element.clientWidth === width) return
-        width = element.clientWidth
-        render()
-      })
+      observer = new ResizeObserver(render)
       observer.observe(element)
-      setStatus('ready')
+      appearance = new MutationObserver(render)
+      appearance.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     }).catch(() => {
       if (cancelled) return
       setStatus('failed')
@@ -123,6 +130,7 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
     return () => {
       cancelled = true
       observer?.disconnect()
+      appearance?.disconnect()
       // Removing a meta element alone doesn't restore the document's header policy.
       policy.content = 'no-referrer'
       policy.remove()
@@ -130,8 +138,8 @@ export function GoogleButton({ onCredential, onFailure, disabled }: {
   }, [attempt, i18n.language])
 
   if (!googleClientId) return null
-  return <div className="auth-google-wrap">
-    {status === 'loading' && <p className="muted" role="status">{t('Loading Google sign-in…')}</p>}
+  return <div className="auth-google-wrap" data-state={status} aria-busy={status === 'loading' || disabled}>
+    {status === 'loading' && <p className="auth-google-loading" role="status">{t('Loading Google sign-in…')}</p>}
     {status === 'failed' && <div className="error-state" role="alert">
       <p>{t('Google sign-in couldn’t load.')}</p>
       <button className="button button-secondary" type="button" onClick={() => { setStatus('loading'); setAttempt((value) => value + 1) }}>{t('Retry')}</button>

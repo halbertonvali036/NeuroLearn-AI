@@ -176,7 +176,7 @@ export default function RealAuthPage() {
     </form>
     <div className="auth-links">
       <Link to="/auth/login">{t('Back to sign in')}</Link>
-      {passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
+      <Link to="/auth/forgot">{t('Forgot password?')}</Link>
     </div>
   </div>
 
@@ -189,15 +189,22 @@ export default function RealAuthPage() {
       ? <ConnectionStatus label={t('Checking sign-in options…')} />
       : <ErrorState message={t(authConfig.error instanceof HttpProblem && authConfig.error.status === 429
         ? 'Too many requests. Wait a moment and try again.' : 'Sign-in options couldn’t be checked.')} retry={() => void authConfig.refetch()} />)}
-    {!forgot && !resetting && googleAvailable && <GoogleButton disabled={pending} onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />}
+    {!resetting && (!forgot || formDisabled) && googleAvailable && <>
+      <GoogleButton disabled={pending} onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />
+      {!forgot && <div className="auth-email-divider">{t(register ? 'Sign up with email' : 'Sign in with email')}</div>}
+    </>}
     {pending && <ConnectionStatus label={t('Working…')} />}
     {error && <ErrorState message={t(error)} />}
     {message && <p className="explanation good" role="status">{t(message)}</p>}
-    {formDisabled ? <div className="auth-availability" role="status">
-      <p>{t(register ? 'Email sign-up is currently unavailable.' : 'Password reset email is currently unavailable.')}</p>
-      {googleAvailable && <p>{t(register ? 'You can create an account with Google.' : 'If you use Google, return to sign in and continue with Google.')}</p>}
-    </div> : missingResetLink ? <ErrorState message={t(passwordRecoveryAvailable ? 'This reset link is incomplete. Request a new one.' : 'This reset link is incomplete.')} /> : !formWaiting && (
+    {formDisabled && <div className="auth-availability" role="status" id="email-availability">
+      <Mail size={18} aria-hidden="true" />
+      <div><strong>{t(register ? 'Email sign-up is currently unavailable.' : 'Password reset email is currently unavailable.')}</strong>
+        <p>{t(register ? 'We can’t send verification codes right now.' : 'We can’t send reset links right now.')} {googleAvailable && t(register ? 'You can create an account with Google.' : 'If you linked Google, use it to sign in above.')}</p>
+      </div>
+    </div>}
+    {missingResetLink ? <ErrorState message={t(passwordRecoveryAvailable ? 'This reset link is incomplete. Request a new one.' : 'This reset link is incomplete.')} /> : !formWaiting && (
       <form className="form-stack" onSubmit={(event) => void submit(event)} onInvalid={() => setInvalid(true)} onChange={() => { setInvalid(false); setError('') }} aria-busy={pending}>
+        <fieldset className="auth-fields" disabled={formDisabled} aria-describedby={formDisabled ? 'email-availability' : undefined}>
         {register && <div className="auth-field"><label htmlFor="auth-name">{t('Display name')}</label><div><UserRound size={17} aria-hidden="true"/><input id="auth-name" name="name" required minLength={2} maxLength={40} autoComplete="nickname" /></div></div>}
         <div className="auth-field"><label htmlFor="auth-email">{t('Email')}</label><div data-mascot-focus="attention"><Mail size={17} aria-hidden="true"/><input id="auth-email" name="email" type="email" placeholder="you@example.com" defaultValue={resetting ? resetEmail : ''} readOnly={resetting} required maxLength={254} autoComplete="email" /></div></div>
         {!forgot && <div className="auth-field"><label htmlFor="auth-password">{t(resetting ? 'New password' : 'Password')}</label><div data-mascot-focus="privacy">
@@ -205,12 +212,13 @@ export default function RealAuthPage() {
           <input id="auth-password" name="password" type={revealed ? 'text' : 'password'} required minLength={register || resetting ? 12 : undefined} maxLength={128} autoComplete={register || resetting ? 'new-password' : 'current-password'} aria-describedby={register || resetting ? 'auth-password-hint' : undefined}/>
           <Button type="button" size="icon" variant="ghost" aria-label={t(revealed ? 'Hide password' : 'Show password')} aria-controls="auth-password" onClick={() => setRevealed(!revealed)}>{revealed ? <EyeOff size={17}/> : <Eye size={17}/>}</Button>
         </div>{(register || resetting) && <small id="auth-password-hint">{t('Use at least 12 characters.')}</small>}</div>}
-        <Button type="submit" variant="primary" disabled={pending}>{t(pending ? 'Working…' : register ? 'Create account' : forgot ? 'Request reset' : resetting ? 'Set new password' : 'Sign in')}<ArrowRight size={17}/></Button>
+        </fieldset>
+        <Button type="submit" variant="primary" disabled={pending || formDisabled}>{t(pending ? 'Working…' : register ? 'Create account' : forgot ? 'Request reset' : resetting ? 'Set new password' : 'Sign in')}<ArrowRight size={17}/></Button>
       </form>
     )}
     <div className="auth-links">
       <Link to={register || forgot || resetting ? '/auth/login' : '/auth/register'}>{t(register || forgot || resetting ? 'Sign in' : 'Create an account')}</Link>
-      {!forgot && !resetting && passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
+      {!forgot && !resetting && <Link to="/auth/forgot">{t('Forgot password?')}</Link>}
       {resetting && passwordRecoveryAvailable && <Link to="/auth/forgot">{t('Request a new reset link')}</Link>}
     </div>
   </div>

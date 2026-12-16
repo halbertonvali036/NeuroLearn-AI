@@ -17,13 +17,17 @@ test('slow configuration does not expose disabled forms; an existing reset link 
     respond()
   }
   await expect(page.getByText('Email sign-up is currently unavailable.')).toBeVisible()
+  await expect(page.getByLabel('Display name')).toBeDisabled()
+  await expect(page.getByLabel('Email', { exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Password', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeDisabled()
   await expect(page.getByText('You can create an account with Google.')).toHaveCount(0)
   await page.getByRole('link', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
-  await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveCount(0)
-  await page.goto('/auth/forgot')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
   await expect(page.getByText('Password reset email is currently unavailable.')).toBeVisible()
-  await expect(page.getByLabel('Email', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Email', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Request reset' })).toBeDisabled()
   await page.goto('/auth/reset#email=student%40example.test&token=existing-link')
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue('student@example.test')
   await expect(page.getByRole('button', { name: 'Set new password' })).toBeVisible()
@@ -73,6 +77,32 @@ test('Google credential submission failure stays visible when email registration
   await expect(page.getByRole('alert')).toContainText('Google sign-in is temporarily unavailable.')
   await expect(page.getByText('Email sign-up is currently unavailable.')).toBeVisible()
 })
+
+for (const method of ['google', 'login']) {
+  test(`${method} redirects SuperAdmin to the panel and revalidates without a refresh cookie`, async ({ page }) => {
+    test.skip(!process.env.VITE_GOOGLE_CLIENT_ID, 'Requires the intercepted Google SDK fixture.')
+    await stubGoogleSdk(page)
+    const account = { userId: randomUUID(), displayName: 'Admin QA', roles: ['Student', 'SuperAdmin'] }
+    await page.route(`**/api/v1/auth/${method}`, (route) => route.fulfill({ json: {
+      account, accessToken: 'browser-session-fixture', expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    } }))
+    await page.route('**/api/v1/auth/me', (route) => {
+      expect(route.request().headers().authorization).toBe('Bearer browser-session-fixture')
+      return route.fulfill({ json: account })
+    })
+    await page.route('**/api/v1/admin/context', (route) => route.fulfill({ json: { roles: account.roles, platformName: 'NeuroLearn AI' } }))
+    await page.route('**/api/v1/admin/overview', (route) => route.fulfill({ json: {} }))
+    await page.goto('/auth/login')
+    if (method === 'google') await page.getByRole('button', { name: 'Continue with Google' }).click()
+    else {
+      await page.getByLabel('Email', { exact: true }).fill('qa@example.test')
+      await page.getByLabel('Password', { exact: true }).fill(randomUUID())
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    }
+    await expect(page).toHaveURL(/\/admin$/)
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+  })
+}
 
 test('a successful Google response opens the signed-in workspace', async ({ page }) => {
   test.skip(!process.env.VITE_GOOGLE_CLIENT_ID, 'Set a public test client ID to exercise the intercepted Google SDK.')

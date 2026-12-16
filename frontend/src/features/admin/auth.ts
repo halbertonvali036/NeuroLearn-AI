@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { HttpProblem, http } from '../../services/http'
+import { authorized, HttpProblem, http } from '../../services/http'
 import { hasAdministrativeRole } from '../../services/roles'
 import { adminApi } from './api'
 import type { AdminContext } from './types'
@@ -27,7 +27,8 @@ export const useAdminAuth = create<AdminAuthState>((set, get) => ({
   async restore() {
     set({ session: 'loading', error: undefined })
     try {
-      const account = await http.restore()
+      // Validate the freshly issued access token directly. A reload still needs a cookie refresh.
+      const account = await authorized<AdminAccount>('/auth/me')
       await accept(set, account)
     } catch (error) {
       if (error instanceof HttpProblem && error.status === 401) {
