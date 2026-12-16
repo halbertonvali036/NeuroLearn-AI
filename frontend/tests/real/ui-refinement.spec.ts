@@ -51,9 +51,9 @@ test('sidebar profile menu shows the real account and switches language', async 
   await expect(page.getByRole('menu').getByText('Dropdown Student')).toBeVisible()
   await expect(page.getByRole('menu').getByText('Student', { exact: true })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Language' }).hover()
-  await page.getByRole('menuitemradio', { name: 'Azərbaycanca' }).click()
-  await expect(page.locator('html')).toHaveAttribute('lang', 'az')
-  await expect(page.getByRole('link', { name: 'Ayarlar' })).toBeVisible() // sidebar nav translated live
+  await page.getByRole('menuitemradio', { name: 'Español' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+  await expect(page.getByRole('link', { name: 'Configuración', exact: true })).toBeVisible()
 })
 
 test('landing language selector works pre-auth, persists, and carries into login', async ({ page }) => {

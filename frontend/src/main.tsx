@@ -16,6 +16,7 @@ import { isAdministrativePath } from './services/roles'
 import '@fontsource-variable/inter'
 import './styles.css'
 import './phase5.css'
+import './portal.css'
 
 const Shell = lazy(() => import('./app/Shell'))
 const OverviewPage = lazy(() => import('./features/overview/OverviewPage'))
@@ -35,6 +36,7 @@ const FocusPage = lazy(() => import('./features/focus/FocusPage'))
 const RealFocusPage = lazy(() => import('./features/focus/RealFocusPage'))
 const AnalyticsPage = lazy(() => import('./features/analytics/AnalyticsPage'))
 const TeacherPage = lazy(() => import('./features/teacher/TeacherPage'))
+const RealTeacherPage = lazy(() => import('./features/teacher/RealTeacherPage'))
 const AccessibilityPage = lazy(() => import('./features/preferences/PreferencesPages').then((module) => ({ default: module.AccessibilityPage })))
 const SettingsPage = lazy(() => import('./features/preferences/PreferencesPages').then((module) => ({ default: module.SettingsPage })))
 const AdminApp = lazy(() => import('./features/admin/AdminApp'))
@@ -53,10 +55,6 @@ function WorkspaceGate() {
   return <div className="route-loading">{session === 'error'
     ? <><ErrorState message={t(sessionError ?? 'Unable to open your workspace.')} retry={() => void restore()} /><Button asChild><Link to="/auth/login">{t('Sign in')}</Link></Button></>
     : <ConnectionStatus label={t('Restoring your workspace')} />}</div>
-}
-
-function ApiUnavailable({ title, detail }: { title: string; detail: string }) {
-  return <div className="panel"><h1>{title}</h1><p className="muted">{detail}</p></div>
 }
 
 class PageBoundary extends Component<{ children: ReactNode; route: string }, { failed: boolean }> {
@@ -125,7 +123,7 @@ function App() {
           <Route path="focus" element={backendMode ? <RealFocusPage /> : <FocusPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
           <Route path="accessibility" element={<AccessibilityPage />} />
-          <Route path="teacher" element={backendMode ? <ApiUnavailable title={t('Teacher Portal')} detail={t('The teacher workspace isn’t available in this build.')} /> : <TeacherPage />} />
+          <Route path="teacher" element={backendMode ? <RealTeacherPage /> : <TeacherPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
         <Route path="/admin/*" element={<AdminApp />} />

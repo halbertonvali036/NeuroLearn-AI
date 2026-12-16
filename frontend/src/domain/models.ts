@@ -1,7 +1,7 @@
 export type Difficulty = 'intro' | 'standard' | 'challenge'
 export type AssessmentMode = 'diagnostic' | 'practice'
 export type TutorMode = 'Hint first' | 'Simple explanation' | 'Step by step' | 'Practice question'
-export type Language = 'en' | 'az' | 'tr'
+export type Language = 'en' | 'es' | 'tr'
 export type Subject = { id: string; name: string; description: string; color: string }
 export type Concept = { id: string; subjectId: string; topic: string; name: string; summary: string; prerequisites: string[]; mastery: number; evidenceCount?: number; masteryState?: string }
 export type Question = { id: string; subjectId: string; conceptId: string; difficulty: Difficulty; prompt: string; options: string[]; correct: number; explanation: string }
@@ -22,7 +22,12 @@ export type Preferences = {
   studyReminders: boolean; examReminders: boolean; planNotifications: boolean; announcements: boolean
   preferredStudyMinutes: number; sidebarCompact: boolean
 }
-export type DemoProfile = { name: string; goal: string; email?: string; createdAt?: string }
+export type PlanTierKey = 'free' | 'pro'
+export type DemoProfile = {
+  name: string; goal: string; email?: string; createdAt?: string
+  biography?: string; educationLevel?: string
+  hasAvatar?: boolean; avatarVersion?: string | null; plan?: PlanTierKey
+}
 
 export type Workspace = {
   profile: DemoProfile | null

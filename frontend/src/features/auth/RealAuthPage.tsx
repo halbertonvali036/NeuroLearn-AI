@@ -35,6 +35,7 @@ export default function RealAuthPage() {
   const [now, setNow] = useState(() => Date.now())
   const [reset] = useState(() => new URLSearchParams(location.hash.slice(1)))
   const register = page === 'register'
+  const [applyToTeach, setApplyToTeach] = useState(false)
   const forgot = page === 'forgot'
   const resetting = page === 'reset'
   const resetEmail = reset.get('email') ?? ''
@@ -72,7 +73,8 @@ export default function RealAuthPage() {
 
   async function signedIn(account: Awaited<ReturnType<typeof http.login>>) {
     useApp.getState().signedOut()
-    const destination = homePathFor(account)
+    const home = homePathFor(account)
+    const destination = register && applyToTeach && home === '/app' ? '/app/teacher' : home
     // Administrators land straight in the panel; student and teacher
     // workspaces load their own dashboard data first.
     if (destination !== '/admin') await useApp.getState().refresh()
@@ -189,6 +191,11 @@ export default function RealAuthPage() {
       ? <ConnectionStatus label={t('Checking sign-in options…')} />
       : <ErrorState message={t(authConfig.error instanceof HttpProblem && authConfig.error.status === 429
         ? 'Too many requests. Wait a moment and try again.' : 'Sign-in options couldn’t be checked.')} retry={() => void authConfig.refetch()} />)}
+    {register && <div className="auth-intent">
+      <label><input type="radio" name="intent" checked={!applyToTeach} onChange={() => setApplyToTeach(false)} />{t('Student')}</label>
+      <label><input type="radio" name="intent" checked={applyToTeach} onChange={() => setApplyToTeach(true)} />{t('Apply to become a teacher')}</label>
+      {applyToTeach && <small>{t('Only an administrator can approve teacher access. Your account keeps its current role until then.')}</small>}
+    </div>}
     {!resetting && (!forgot || formDisabled) && googleAvailable && <>
       <GoogleButton disabled={pending} onCredential={(credential) => void google(credential)} onFailure={() => setError(t('Google sign-in could not be started.'))} />
       {!forgot && <div className="auth-email-divider">{t(register ? 'Sign up with email' : 'Sign in with email')}</div>}

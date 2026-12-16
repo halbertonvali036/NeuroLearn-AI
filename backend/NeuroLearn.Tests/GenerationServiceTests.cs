@@ -40,7 +40,7 @@ public sealed class GenerationServiceTests
         if (!(new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test", StringComparison.Ordinal) ?? false))
             throw new InvalidOperationException("Refusing integration writes to a database not ending in _test.");
         var db = new LearningDb(new DbContextOptionsBuilder<LearningDb>().UseNpgsql(connection).Options);
-        await db.Database.MigrateAsync();
+        await db.PrepareAsync();
         return db;
     }
 

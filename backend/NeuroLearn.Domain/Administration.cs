@@ -5,6 +5,30 @@ public enum AnnouncementStatus { Draft, Published, Archived }
 public enum FeedbackCategory { General, Bug, Content, Ai, Account }
 public enum FeedbackStatus { Open, Reviewed, Resolved, Dismissed }
 
+/// <summary>Presentation and entitlement tier. No payment processor is integrated; Pro is granted by administrators.</summary>
+public enum PlanTier { Free = 0, Pro = 1 }
+
+public enum TeacherApplicationStatus { Pending = 0, Approved = 1, Rejected = 2, Withdrawn = 3 }
+
+/// <summary>
+/// A request from a learner to become a classroom teacher. Deliberately separate from the Teacher role:
+/// the role is granted only when a SuperAdmin approves the application, and rejected applications never
+/// carry any elevated permission. Owned by the applicant for data-access scoping.
+/// </summary>
+public sealed class TeacherApplication : OwnedRecord
+{
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Institution { get; set; } = "";
+    public string SubjectArea { get; set; } = "";
+    public string Motivation { get; set; } = "";
+    public TeacherApplicationStatus Status { get; set; } = TeacherApplicationStatus.Pending;
+    public string? ReviewNote { get; set; }
+    public Guid? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 /// <summary>
 /// Platform-wide notice authored by administrators. Kept outside <see cref="OwnedRecord"/> because its lifecycle is
 /// organisation-scoped, not student-scoped; publishing fans out ordinary <see cref="Notification"/> rows so the

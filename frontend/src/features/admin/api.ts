@@ -1,8 +1,8 @@
 import { authorized } from '../../services/http'
 import type {
   AdminAnnouncement, AdminAuditEntry, AdminContext, AdminDocuments, AdminFeedback, AdminHealth,
-  AdminOverview, AdminRoles, AdminSetting, AdminTeacher, AdminUserDetail, AdminUserPage, AdminAiUsage,
-  AnnouncementAudience, FeedbackStatus, PageResult,
+  AdminOverview, AdminRoles, AdminSetting, AdminTeacher, AdminTeacherApplication, AdminUserDetail, AdminUserPage, AdminAiUsage,
+  AnnouncementAudience, FeedbackStatus, PageResult, PlanTierKey,
 } from './types'
 
 const qs = (values: Record<string, string | number | undefined>) => {
@@ -13,6 +13,7 @@ const qs = (values: Record<string, string | number | undefined>) => {
 }
 
 export const adminApi = {
+  providerHealth: (days: number) => authorized<{ name: string; enabled: boolean; circuit: string; meanMs: number | null; rateLimited: number }[]>(`/admin/ai/providers?days=${days}`),
   context: () => authorized<AdminContext>('/admin/context'),
   overview: () => authorized<AdminOverview>('/admin/overview'),
   users: (params: { search?: string; role?: string; status?: string; offset?: number; limit?: number }) =>
@@ -24,6 +25,14 @@ export const adminApi = {
   deleteUser: (id: string) => authorized<void>(`/admin/users/${id}`, 'DELETE'),
   roles: () => authorized<AdminRoles>('/admin/roles'),
   teachers: () => authorized<AdminTeacher[]>('/admin/teachers'),
+  teacherApplications: (status?: string) =>
+    authorized<{ items: AdminTeacherApplication[] }>(`/admin/teacher-applications${qs({ status })}`),
+  approveTeacherApplication: (id: string, note: string) =>
+    authorized<AdminTeacherApplication>(`/admin/teacher-applications/${id}/approve`, 'POST', { note }),
+  rejectTeacherApplication: (id: string, note: string) =>
+    authorized<AdminTeacherApplication>(`/admin/teacher-applications/${id}/reject`, 'POST', { note }),
+  setPlan: (id: string, plan: PlanTierKey) =>
+    authorized<{ plan: PlanTierKey }>(`/admin/users/${id}/plan`, 'POST', { plan }),
   aiUsage: (days: number) => authorized<AdminAiUsage>(`/admin/ai/usage?days=${days}`),
   documents: () => authorized<AdminDocuments>('/admin/documents'),
   health: () => authorized<AdminHealth>('/admin/health'),

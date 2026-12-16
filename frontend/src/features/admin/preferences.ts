@@ -1,10 +1,10 @@
 import { create } from 'zustand'
+import { supportedLanguage } from '../../app/languages'
+import type { Language as AdminLanguage } from '../../domain/models'
 
+export { languages as adminLanguages } from '../../app/languages'
+export type { AdminLanguage }
 export type AdminTheme = 'light' | 'dark'
-export type AdminLanguage = 'en' | 'az' | 'tr'
-export const adminLanguages: { code: AdminLanguage; name: string }[] = [
-  { code: 'en', name: 'English' }, { code: 'az', name: 'Azərbaycanca' }, { code: 'tr', name: 'Türkçe' },
-]
 
 const key = 'neurolearn.admin-appearance'
 type Stored = { theme: AdminTheme; language: AdminLanguage }
@@ -14,7 +14,7 @@ function read(): Stored {
     const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Stored>
     return {
       theme: saved.theme === 'dark' ? 'dark' : 'light',
-      language: adminLanguages.some(({ code }) => code === saved.language) ? saved.language as AdminLanguage : 'en',
+      language: supportedLanguage(saved.language),
     }
   } catch { return { theme: 'light', language: 'en' } }
 }

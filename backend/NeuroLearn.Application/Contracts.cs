@@ -19,7 +19,7 @@ public record RegisterRequest(
     [Required, EmailAddress, StringLength(254)] string Email,
     [Required, StringLength(128, MinimumLength = 12)] string Password,
     [Required, StringLength(40, MinimumLength = 2)] string Name,
-    [RegularExpression("^(en|az|tr)$")] string Language = "en");
+    [RegularExpression("^(en|es|tr)$")] string Language = "en");
 public record LoginRequest([Required, EmailAddress, StringLength(254)] string Email, [Required, StringLength(128)] string Password);
 public record ForgotRequest([Required, EmailAddress, StringLength(254)] string Email);
 public record ResetRequest([Required, EmailAddress, StringLength(254)] string Email, [Required, StringLength(2048)] string Token,
@@ -35,17 +35,20 @@ public record VerificationPendingDto(bool VerificationRequired, string Email, in
 public record AuthConfigDto(bool GoogleSignIn, bool EmailRegistration, bool PasswordRecovery);
 public record ChangePasswordRequest([Required, StringLength(128)] string CurrentPassword,
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
-public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles);
+public record AccountDto(Guid UserId, string DisplayName, IReadOnlyList<string> Roles,
+    bool HasAvatar = false, string? AvatarVersion = null, string Plan = "free");
 public record TokenDto(string AccessToken, DateTimeOffset ExpiresAt, AccountDto Account);
 public record ProfileDto([Required, StringLength(40, MinimumLength = 2)] string Name, [StringLength(120)] string Goal,
-    string Email = "", DateTimeOffset CreatedAt = default);
+    string Email = "", DateTimeOffset CreatedAt = default, bool HasAvatar = false, string? AvatarVersion = null, string Plan = "free",
+    [StringLength(500)] string? Biography = null, [StringLength(80)] string? EducationLevel = null);
 public record PreferencesDto(
-    [RegularExpression("light|dark|system")] string Theme = "light", [RegularExpression("en|az|tr")] string Language = "en",
+    [RegularExpression("light|dark|system")] string Theme = "light", [RegularExpression("en|es|tr")] string Language = "en",
     [Range(90, 130)] int Font = 100, bool Contrast = false, bool Motion = false, bool Spacing = false,
     bool Notifications = true, [StringLength(100)] string TimeZone = "UTC",
     bool StudyReminders = true, bool ExamReminders = true, bool PlanNotifications = true, bool Announcements = true,
     [Range(5, 180)] int PreferredStudyMinutes = 25, bool SidebarCompact = false);
 public record SessionsSummaryDto(int ActiveCount);
+public record ProfileSessionDto(Guid Id, bool Current, DateTimeOffset StartedAt, DateTimeOffset LastIssuedAt, DateTimeOffset ExpiresAt);
 
 public record SubjectInput([Required, StringLength(45)] string Name, [StringLength(180)] string Description = "",
     [RegularExpression("violet|blue|rose|amber")] string Color = "violet");

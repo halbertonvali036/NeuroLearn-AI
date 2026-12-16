@@ -194,12 +194,86 @@ public sealed class AiProviderHttpTests
     }
 
     [Fact]
+    public async Task PaidOpenRouterModelIsRejectedBeforeSending()
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("must not send")))
+        { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OPENROUTER_API_KEY"] = "key" }).Build();
+        var provider = new OpenRouterProvider(http, config, new AiJsonSchemaRegistry());
+        var error = await Assert.ThrowsAsync<AiProviderException>(() => provider.GenerateAsync(
+            new("openrouter", "paid/model", 1, 0), new("x", "y", [], "none"), default));
+        Assert.Equal(AiErrorKind.InvalidRequest, error.Kind);
+    }
+
+    [Theory]
+    [InlineData(200, "{\"error\":{\"code\":429,\"message\":\"sensitive\"}}")]
+    [InlineData(429, "sensitive")]
+    public async Task OpenRouterErrorsNeverIncludeUpstreamBody(int status, string body)
+    {
+        using var http = new HttpClient(new StubHandler(async (request, ct) =>
+        {
+            var sent = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal(0, sent?["provider"]?["max_price"]?["prompt"]?.GetValue<int>());
+            Assert.Equal(0, sent?["provider"]?["max_price"]?["completion"]?.GetValue<int>());
+            return new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) };
+        })) { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OPENROUTER_API_KEY"] = "key" }).Build();
+        var provider = new OpenRouterProvider(http, config, new AiJsonSchemaRegistry());
+        var error = await Assert.ThrowsAsync<AiProviderException>(() => provider.GenerateAsync(
+            new("openrouter", AiOrchestrator.OpenRouterDefaultModel, 5, 0), new("x", "y", [], "none"), default));
+        Assert.Equal(AiErrorKind.RateLimited, error.Kind);
+        Assert.DoesNotContain("sensitive", error.ToString());
+    }
+
+    private static GroqProvider Groq(HttpClient http) => new(http,
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["GROQ_API_KEY"] = "key" }).Build(),
+        new AiJsonSchemaRegistry());
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("data: {\"error\":{\"message\":\"sensitive\"}}\n")]
+    public async Task GroqTruncatedOrErroredStreamNeverSynthesizesSuccess(string ending)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n" + ending)
+        }))) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") };
+        await using var reader = Groq(http).StreamAsync(new("groq", AiOrchestrator.GroqDefaultModel, 5, 0),
+            new("x", "y", [], "none"), default).GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+        Assert.False(reader.Current.IsFinal);
+        var error = await Assert.ThrowsAsync<AiProviderException>(() => reader.MoveNextAsync().AsTask());
+        Assert.Equal(AiErrorKind.ProviderUnavailable, error.Kind);
+        Assert.DoesNotContain("sensitive", error.ToString());
+    }
+
+    [Fact]
+    public async Task GroqCapturesUsageAfterFinishReasonAndEmitsOneFinalChunk()
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                data: {"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}
+                data: {"choices":[],"x_groq":{"usage":{"prompt_tokens":11,"completion_tokens":3}}}
+                data: [DONE]
+                """)
+        }))) { BaseAddress = new Uri("https://api.groq.com/openai/v1/") };
+        var chunks = new List<AiStreamChunk>();
+        await foreach (var chunk in Groq(http).StreamAsync(new("groq", AiOrchestrator.GroqDefaultModel, 5, 0),
+                         new("x", "y", [], "none"), default)) chunks.Add(chunk);
+        Assert.Equal("hello", string.Concat(chunks.Select(c => c.DeltaText)));
+        var final = Assert.Single(chunks, c => c.IsFinal);
+        Assert.Equal(11, final.InputTokens);
+        Assert.Equal(3, final.OutputTokens);
+    }
+
+    [Fact]
     public async Task OpenRouterEmbedAlwaysFailsAsProviderUnavailable()
     {
         using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("must not call network")))
         { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OPENROUTER_API_KEY"] = "key" }).Build();
-        var provider = new OpenRouterProvider(http, config);
+        var provider = new OpenRouterProvider(http, config, new AiJsonSchemaRegistry());
 
         Assert.False(provider.SupportsEmbeddings);
         var ex = await Assert.ThrowsAsync<AiProviderException>(() =>

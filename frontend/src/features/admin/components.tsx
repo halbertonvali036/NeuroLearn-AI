@@ -87,7 +87,7 @@ export function useNumberFormat() {
 
 export function useDateFormat() {
   const language = useAdminPreferences((state) => state.language)
-  const locale = language === 'az' ? 'az-AZ' : language === 'tr' ? 'tr-TR' : 'en-GB'
+  const locale = language === 'es' ? 'es-ES' : language === 'tr' ? 'tr-TR' : 'en-GB'
   return (value: string | null | undefined, withTime = true) => {
     if (!value) return '—'
     const date = new Date(value)

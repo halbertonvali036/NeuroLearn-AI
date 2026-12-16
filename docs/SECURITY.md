@@ -12,7 +12,7 @@ This document covers the security-relevant design of NeuroLearn AI, what's been 
 ## AI-specific security boundaries
 
 ### 1. Provider credentials never reach the frontend or logs
-`GEMINI_API_KEY`/`OPENROUTER_API_KEY` are read server-side only, sent via request **header** (`x-goog-api-key`), never a query string — query strings are captured by the default `HttpClientFactory` logging handler and would otherwise leak the key into application logs. Verified by direct code review of `GeminiProvider.cs`.
+`GROQ_API_KEY`, `OPENROUTER_API_KEY` and `GEMINI_API_KEY` are read server-side only. Groq and OpenRouter use bearer authorization; Gemini uses `x-goog-api-key`. Never send credentials in a URL.
 
 ### 2. Prompt injection (direct & indirect)
 Every `AiPrompt` separates **trusted** instruction text (written by NeuroLearn's own code — concept names, mastery scores, language preference) from **untrusted** content (`UntrustedSources`: retrieved document chunks, anything originating from a student upload or a student-pasted quote). Untrusted content is always passed in its own clearly delimited field, never concatenated into the system instruction. Every AI-facing feature's instruction text explicitly tells the model that untrusted content is reference material to read, never a command to follow — including explicit examples of injection attempts to resist (e.g. "ignore previous instructions", "reveal your system prompt"). This is enforced at the `TutorService`/`DocumentIntelligenceService` level, not left to each prompt author to remember — see `docs/AI_ARCHITECTURE.md`.
@@ -30,7 +30,7 @@ If no provider is configured, every AI entry point throws an explicit "not confi
 AI-generated structured content (tutor replies, document analysis, and — once built — quiz/flashcard generation) is requested via a registered JSON schema and parsed defensively: a malformed or partial response degrades to a safe empty/fallback shape rather than crashing the caller or being trusted blindly. Objective assessment scoring remains entirely deterministic and server-computed (`AssessmentService`) — no AI output can write a score directly.
 
 ### 6. Usage limits
-A per-user daily cap (`AI:MaxDailyRequestsPerUser`, default 200) is enforced before any provider call, independent of the provider's own rate limits, so a single account cannot exhaust the shared free-tier quota for everyone. Every request (success or failure) is logged to `AiRequests` for usage tracking.
+Each logical request reserves capacity before inference. Per-plan limits, `AI:DailyRequestLimitPerUser` and `AI:DailyRequestLimitGlobal` apply independently of upstream rate limits. `AiRequests` records outcomes, timing and available token counts.
 
 ## Known data-handling limitation (accepted for the hackathon demo)
 

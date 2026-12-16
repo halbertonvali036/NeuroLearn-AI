@@ -36,7 +36,8 @@ public sealed record AdminOverviewDto(
     long AiTokens7d, DateTimeOffset GeneratedAt);
 
 public sealed record AdminUserDto(Guid Id, string Email, string DisplayName, IReadOnlyList<string> Roles,
-    bool Suspended, DateTimeOffset CreatedAt, DateTimeOffset? LastLoginAt, int Documents, int AiRequests30d);
+    bool Suspended, DateTimeOffset CreatedAt, DateTimeOffset? LastLoginAt, int Documents, int AiRequests30d,
+    bool HasAvatar = false, string? AvatarVersion = null, string Plan = "free");
 
 public sealed record AdminUserFacets(int Total, int Students, int Teachers, int Administrators, int SuperAdmins, int Suspended);
 
@@ -54,7 +55,7 @@ public sealed record AdminPermissionDto(string Key, string Label, string Descrip
 public sealed record AdminRolesDto(IReadOnlyList<AdminRoleDto> Roles, IReadOnlyList<AdminPermissionDto> Permissions);
 
 public sealed record AdminTeacherDto(Guid Id, string Email, string DisplayName, bool Suspended, DateTimeOffset CreatedAt,
-    int Classrooms, int Students, int Assignments);
+    int Classrooms, int Students, int Assignments, bool HasAvatar = false, string? AvatarVersion = null, string Plan = "free");
 
 public sealed record AdminAiProviderDto(string Name, bool Configured, bool Streaming, bool Embeddings);
 
@@ -109,7 +110,13 @@ public static class PlatformSettingCatalog
         new(SupportEmail, "", "Support email", "Displayed to administrators as the escalation contact. Leave empty to hide.", "email",
             value => value.Length == 0 || (value.Length <= 254 && value.Contains('@') && !value.Contains(' '))),
         new(RegistrationEnabled, "true", "Public registration", "When disabled, the public registration endpoint rejects new sign-ups.", "boolean",
-            value => bool.TryParse(value, out _))
+            value => bool.TryParse(value, out _)),
+        new(AiOrchestrator.FreePlanDailyLimitKey, AiOrchestrator.FreePlanDefaultDailyLimit.ToString(), "Free plan daily AI limit",
+            "Maximum AI requests per learner per UTC day on the Free plan. 0 disables the plan-specific cap (the global AI cap still applies).", "number",
+            value => int.TryParse(value, out var parsed) && parsed is >= 0 and <= 10_000),
+        new(AiOrchestrator.ProPlanDailyLimitKey, AiOrchestrator.ProPlanDefaultDailyLimit.ToString(), "Pro plan daily AI limit",
+            "Maximum AI requests per learner per UTC day on the Pro tier. 0 disables the plan-specific cap (the global AI cap still applies).", "number",
+            value => int.TryParse(value, out var parsed) && parsed is >= 0 and <= 10_000)
     ];
 
     public static PlatformSettingDefinition? Find(string key) => Known.FirstOrDefault(item => item.Key == key);
@@ -213,12 +220,15 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
                 db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Name).FirstOrDefault() ?? "",
                 db.Audit.Where(a => a.OwnerId == u.Id && a.Action == "auth.login").Max(a => (DateTimeOffset?)a.CreatedAt),
                 db.Documents.Count(d => d.OwnerId == u.Id),
-                db.AiRequests.Count(r => r.OwnerId == u.Id && r.CreatedAt >= since30)))
+                db.AiRequests.Count(r => r.OwnerId == u.Id && r.CreatedAt >= since30),
+                db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.AvatarKey).FirstOrDefault(),
+                db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Plan).FirstOrDefault()))
             .ToListAsync(ct);
         var roles = await RolesForAsync(rows.Select(r => r.Id).ToArray(), ct);
         var counts = await RoleCountsAsync(ct);
         return new(rows.Select(r => new AdminUserDto(r.Id, r.Email, r.UserName, roles.GetValueOrDefault(r.Id) ?? [], r.DisabledAt != null,
-                r.CreatedAt, r.LastLoginAt, r.Documents, r.AiRequests30d)).ToArray(), offset, limit, total,
+                r.CreatedAt, r.LastLoginAt, r.Documents, r.AiRequests30d, r.AvatarKey.HasValue, r.AvatarKey?.ToString("N"),
+                r.Plan == PlanTier.Pro ? "pro" : "free")).ToArray(), offset, limit, total,
             new(total, counts.GetValueOrDefault(AdminRoleNames.Student), counts.GetValueOrDefault(AdminRoleNames.Teacher),
                 counts.GetValueOrDefault(AdminRoleNames.Administrator), counts.GetValueOrDefault(AdminRoleNames.SuperAdmin),
                 await db.Users.CountAsync(u => u.DisabledAt != null, ct)));
@@ -232,14 +242,17 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
                 db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Name).FirstOrDefault() ?? "",
                 db.Audit.Where(a => a.OwnerId == u.Id && a.Action == "auth.login").Max(a => (DateTimeOffset?)a.CreatedAt),
                 db.Documents.Count(d => d.OwnerId == u.Id),
-                db.AiRequests.Count(r => r.OwnerId == u.Id && r.CreatedAt >= since30)))
+                db.AiRequests.Count(r => r.OwnerId == u.Id && r.CreatedAt >= since30),
+                db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.AvatarKey).FirstOrDefault(),
+                db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Plan).FirstOrDefault()))
             .SingleOrDefaultAsync(ct) ?? throw RequestProblem.Missing();
         var roles = await RolesForAsync([id], ct);
         var activity = await db.Audit.AsNoTracking().Where(a => a.OwnerId == id).OrderByDescending(a => a.CreatedAt)
             .Take(12).Select(a => new AdminUserEventDto(a.Action, a.CreatedAt)).ToListAsync(ct);
         return new(
             new(row.Id, row.Email, row.UserName, roles.GetValueOrDefault(id) ?? [], row.DisabledAt != null, row.CreatedAt,
-                row.LastLoginAt, row.Documents, row.AiRequests30d),
+                row.LastLoginAt, row.Documents, row.AiRequests30d, row.AvatarKey.HasValue, row.AvatarKey?.ToString("N"),
+                row.Plan == PlanTier.Pro ? "pro" : "free"),
             await db.Subjects.CountAsync(s => s.OwnerId == id, ct),
             await db.Concepts.CountAsync(c => db.Topics.Any(t => t.Id == c.TopicId &&
                 db.Subjects.Any(s => s.Id == t.SubjectId && s.OwnerId == id))),
@@ -274,21 +287,27 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
                           join r in db.Roles on ur.RoleId equals r.Id
                           join u in db.Users on ur.UserId equals u.Id
                           where r.Name == AdminRoleNames.Teacher
-                          select new AdminTeacherDto(u.Id, u.Email ?? "",
-                              db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Name).FirstOrDefault() ?? "",
-                              u.DisabledAt != null, u.CreatedAt,
-                              db.Classrooms.Count(c => c.OwnerId == u.Id),
-                              db.Memberships.Count(m => db.Classrooms.Any(c => c.Id == m.ClassroomId && c.OwnerId == u.Id)),
-                              db.Assignments.Count(a => db.Classrooms.Any(c => c.Id == a.ClassroomId && c.OwnerId == u.Id))))
+                          select new
+                          {
+                              u.Id, Email = u.Email ?? "", Name = db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Name).FirstOrDefault() ?? "",
+                              Suspended = u.DisabledAt != null, u.CreatedAt,
+                              Classrooms = db.Classrooms.Count(c => c.OwnerId == u.Id),
+                              Students = db.Memberships.Count(m => m.AcceptedAt != null && db.Classrooms.Any(c => c.Id == m.ClassroomId && c.OwnerId == u.Id)),
+                              Assignments = db.Assignments.Count(a => db.Classrooms.Any(c => c.Id == a.ClassroomId && c.OwnerId == u.Id)),
+                              AvatarKey = db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.AvatarKey).FirstOrDefault(),
+                              Plan = db.Profiles.Where(p => p.UserId == u.Id).Select(p => p.Plan).FirstOrDefault(),
+                          })
             .ToListAsync(ct);
-        return rows.OrderBy(t => t.DisplayName).ThenBy(t => t.Email).ToArray();
+        return rows.Select(t => new AdminTeacherDto(t.Id, t.Email, t.Name, t.Suspended, t.CreatedAt, t.Classrooms, t.Students,
+                t.Assignments, t.AvatarKey.HasValue, t.AvatarKey?.ToString("N"), t.Plan == PlanTier.Pro ? "pro" : "free"))
+            .OrderBy(t => t.DisplayName).ThenBy(t => t.Email).ToArray();
     }
 
     public async Task<AdminAiUsageDto> AiUsageAsync(int days, CancellationToken ct)
     {
         days = Math.Clamp(days, 1, 90);
         var since = Now.AddDays(-days);
-        var query = db.AiRequests.AsNoTracking().Where(r => r.CreatedAt >= since);
+        var query = db.AiRequests.AsNoTracking().Where(r => r.CreatedAt >= since && !r.Status.StartsWith("pending:"));
         var total = await query.CountAsync(ct);
         var failed = await query.CountAsync(r => r.Status != "succeeded", ct);
         var input = await query.SumAsync(r => (long?)r.InputTokens, ct) ?? 0;
@@ -321,10 +340,10 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
             .Select(g => new AdminAiDayUsageDto(g.Key.ToString("yyyy-MM-dd"), g.Count(), g.Count(x => x.Status != "succeeded"),
                 g.Sum(x => (long)((x.InputTokens ?? 0) + (x.OutputTokens ?? 0)))))
             .ToArray();
-        var providerRows = providers.Select(p => (p, availability: p as IAiProviderAvailability))
+        var providerRows = providers.Where(EnabledProvider).Select(p => (p, availability: p as IAiProviderAvailability))
             .Where(x => x.availability is not null)
             .Select(x => new AdminAiProviderDto(x.p.Name, x.availability!.IsConfigured, x.p.SupportsStreaming, x.p.SupportsEmbeddings))
-            .OrderBy(x => x.Name).ToArray();
+            .OrderBy(x => x.Name == "groq" ? 0 : x.Name == "openrouter" ? 1 : 2).ToArray();
         return new(days, providerRows, total, total - failed, failed, input, output, byModel, byDay, byStatus,
             configuration.GetValue("AI:DailyRequestLimitPerUser", 200));
     }
@@ -383,7 +402,7 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         checks.Add(new("Document workers", backlog.Document + backlog.Intelligence + backlog.Embedding == 0 ? "ok" : "warning",
             $"{backlog.Document} extraction, {backlog.Intelligence} intelligence and {backlog.Embedding} embedding job(s) queued."));
 
-        var providerRows = providers.Select(p => (p, availability: p as IAiProviderAvailability))
+        var providerRows = providers.Where(EnabledProvider).Select(p => (p, availability: p as IAiProviderAvailability))
             .Where(x => x.availability is not null).ToArray();
         var configured = providerRows.Where(x => x.availability!.IsConfigured).ToArray();
         checks.Add(new("AI providers", configured.Length > 0 ? "ok" : "warning",
@@ -645,8 +664,13 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         // the "others > 0" check below reads committed state, so without a shared lock two concurrent requests
         // against two different SuperAdmin accounts could each see "one other" and both proceed, leaving zero.
         await db.LockTransaction(SuperAdminGuardKey, ct);
+        await db.LockTransaction(targetId.ToString(), ct);
         var target = await users.FindByIdAsync(targetId.ToString()) ?? throw RequestProblem.Missing();
         var current = await users.GetRolesAsync(target);
+        if (desired.Contains(AdminRoleNames.Teacher) && !current.Contains(AdminRoleNames.Teacher))
+            throw new RequestProblem(403, "Teacher access requires an approved application.");
+        if (current.Contains(AdminRoleNames.Teacher) && !desired.Contains(AdminRoleNames.Teacher) && !actor.IsSuperAdmin)
+            throw new RequestProblem(403, "Only a SuperAdmin can revoke teacher access.");
         if (!actor.IsSuperAdmin && (current.Concat(desired).Any(AdminRoleNames.IsAdminLevel)))
             throw new RequestProblem(403, "Only a SuperAdmin can manage administrator accounts");
         if (current.Contains(AdminRoleNames.SuperAdmin) && !desired.Contains(AdminRoleNames.SuperAdmin))
@@ -656,13 +680,15 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
             await transaction.CommitAsync(ct);
             return await UserAsync(targetId, ct);
         }
-        if (current.Count > 0)
+        var removals = current.Except(desired).ToArray();
+        if (removals.Length > 0)
         {
-            var removed = await users.RemoveFromRolesAsync(target, current);
+            var removed = await users.RemoveFromRolesAsync(target, removals);
             if (!removed.Succeeded) throw RequestProblem.Conflict("The role change could not be applied.");
         }
-        var added = await users.AddToRolesAsync(target, desired);
-        if (!added.Succeeded) throw RequestProblem.Conflict("The role change could not be applied.");
+        var additions = desired.Except(current).ToArray();
+        if (additions.Length > 0 && !(await users.AddToRolesAsync(target, additions)).Succeeded)
+            throw RequestProblem.Conflict("The role change could not be applied.");
         await users.UpdateSecurityStampAsync(target);
         await RevokeTokensAsync(targetId, ct);
         await WriteAuditAsync(actor, "user.rolesChanged", "user", targetId.ToString(),
@@ -727,7 +753,10 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         var targetRoles = await users.GetRolesAsync(target);
         if (targetRoles.Contains(AdminRoleNames.SuperAdmin)) await EnsureNotLastSuperAdminAsync(targetId, ct);
         var email = target.Email;
+        await db.LockTransaction(targetId.ToString(), ct);
         var storageKeys = await db.Documents.AsNoTracking().Where(d => d.OwnerId == targetId).Select(d => d.StorageKey).ToListAsync(ct);
+        var avatar = await db.Profiles.Where(p => p.UserId == targetId).Select(p => p.AvatarKey).SingleOrDefaultAsync(ct);
+        if (avatar.HasValue) storageKeys.Add(avatar.Value.ToString());
         await WriteAuditAsync(actor, "user.deleted", "user", targetId.ToString(),
             new { Email = email, Roles = targetRoles.OrderBy(r => r).ToArray() }, ct);
         var result = await users.DeleteAsync(target);
@@ -740,10 +769,14 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
         }
     }
 
+    private bool EnabledProvider(IAiProvider provider) =>
+        provider.Name != "gemini" || configuration.GetValue<bool>("AI:EnableGemini");
+
     private async Task EnsureNotLastSuperAdminAsync(Guid targetId, CancellationToken ct)
     {
         var others = await (from ur in db.UserRoles join r in db.Roles on ur.RoleId equals r.Id
-                            where r.Name == AdminRoleNames.SuperAdmin && ur.UserId != targetId
+                            join u in db.Users on ur.UserId equals u.Id
+                            where r.Name == AdminRoleNames.SuperAdmin && ur.UserId != targetId && u.DisabledAt == null && u.EmailConfirmed
                             select ur.UserId).Distinct().CountAsync(ct);
         if (others == 0) throw RequestProblem.Conflict("The platform must keep at least one SuperAdmin.");
     }
@@ -813,11 +846,13 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
             [AdminRoleNames.Student, AdminRoleNames.Teacher, AdminRoleNames.Administrator, AdminRoleNames.SuperAdmin]),
         new("feedback.submit", "Submit feedback", "Send product feedback to the administration queue.",
             [AdminRoleNames.Student, AdminRoleNames.Teacher, AdminRoleNames.Administrator, AdminRoleNames.SuperAdmin]),
-        new("teacher.classrooms", "Classrooms", "Create classrooms, assign assessments and review submissions.",
-            [AdminRoleNames.Teacher, AdminRoleNames.Administrator, AdminRoleNames.SuperAdmin]),
+        new("teacher.classrooms", "Classrooms", "Approved teachers can create classrooms, assign assessments and review submissions.",
+            [AdminRoleNames.Teacher]),
+        new("admin.teacherApplications", "Teacher applications", "Review applications and grant or revoke teacher access.",
+            [AdminRoleNames.SuperAdmin]),
         new("admin.users.read", "View accounts", "Search accounts and inspect their roles, activity and platform usage.",
             AdminRoleNames.AdminLevel),
-        new("admin.users.manage", "Manage non-admin accounts", "Suspend, activate, revoke sessions for and reassign Student/Teacher roles.",
+        new("admin.users.manage", "Manage non-admin accounts", "Suspend, activate, revoke sessions and manage Student access.",
             AdminRoleNames.AdminLevel),
         new("admin.roles.read", "View roles and permissions", "Inspect the permission matrix and role membership counts.",
             AdminRoleNames.AdminLevel),
@@ -844,7 +879,7 @@ public sealed class AdminService(LearningDb db, UserManager<User> users, TimePro
     ];
 
     private sealed record UserRow(Guid Id, string Email, string UserName, DateTimeOffset? DisabledAt, DateTimeOffset CreatedAt,
-        string DisplayName, DateTimeOffset? LastLoginAt, int Documents, int AiRequests30d);
+        string DisplayName, DateTimeOffset? LastLoginAt, int Documents, int AiRequests30d, Guid? AvatarKey, PlanTier Plan);
 
     private async Task<(int Document, int Intelligence, int Embedding)> BacklogsAsync(bool canConnect, CancellationToken ct)
     {

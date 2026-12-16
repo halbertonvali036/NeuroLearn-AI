@@ -1,55 +1,33 @@
-# AI Provider Setup
+# AI provider setup
 
-## Decision
+Configure secrets on the API service in Render or in the local backend process.
+Never put provider keys in Vite variables, source control, URLs or test output.
 
-| Role | Provider | Model(s) | Why |
-|---|---|---|---|
-| **Primary** | Google Gemini (`generativelanguage.googleapis.com`) | `gemini-2.5-flash` (chat/tutor/generation), `gemini-embedding-001` (RAG embeddings) | Only evaluated provider with a genuinely free tier (no card required), native structured JSON output (`responseSchema`), streaming (SSE), large context window, and a free embeddings model — all required by the spec. |
-| **Fallback** | OpenRouter (`openrouter.ai`) | free-tier `:free`-suffixed chat models (e.g. Gemma/Nemotron family) | Zero-cost, zero-signup-friction fallback when Gemini's free quota is exhausted. Weaker tutoring quality than Gemini 2.5 Flash, but keeps the app answering instead of fully failing. **Does not support embeddings** — embeddings always go through Gemini. |
-| **Excluded** | Anthropic Claude API | — | No free tier as of Dec 2026 (minimum $5 purchase required). The developer's Claude Pro subscription is for coding assistance only and cannot be reused as an application inference credential. Excluded per explicit instruction: no paid billing without approval. |
-| **Investigated, not used** | Adaption (Ryze Hacks sponsor) | — | Real sponsor, exposes a chat-completions-shaped endpoint (`docs.adaptionlabs.ai`), but hackathon-participant credential terms aren't publicly documented. Worth requesting from the sponsor booth, but the architecture does not assume or depend on it. If obtained, it can be wired in as a third `IAiProvider` using the same interface — see `docs/AI_ARCHITECTURE.md`. |
-| **Investigated, not applicable** | Momen (Ryze Hacks sponsor) | — | Confirmed real sponsor, but it's a no-code app *builder* (BaaS), not an LLM inference API. Irrelevant to backend AI provider selection. |
+| Priority | Secret | Default model | Notes |
+| --- | --- | --- | --- |
+| Primary | `GROQ_API_KEY` | `openai/gpt-oss-120b` | Free-tier account, streaming and JSON schema generation |
+| Fallback | `OPENROUTER_API_KEY` | `recursive/flint-v1.1:free` | Free routes only, zero-price constraints, JSON object generation |
+| Disabled | `GEMINI_API_KEY` | `gemini-2.5-flash` | Requires explicit `AI__EnableGemini=true` and available free quota |
 
-## Required credential: `GEMINI_API_KEY`
+Restart the API after changing settings. A configured key indicates eligibility,
+not successful inference. Check a tutor stream and a structured generation request,
+then check the provider, model, result and usage in administration. A failed primary
+followed by a successful fallback records the final provider for that logical call.
+Test forced provider errors only in an isolated environment.
 
-This is the one credential the developer must obtain before any live AI feature will respond instead of returning a clean "AI provider is not configured" 503.
+`AI__Model` and `AI__FallbackModel` override the defaults subject to `AiFreeModels`.
+Keep Groq on a free account: the API cannot constrain the account billing tier.
+No eligible provider means an explicit unavailable response. Without an embedding
+provider, document retrieval uses PostgreSQL full-text search.
 
-1. Go to **https://aistudio.google.com/apikey** (Google AI Studio).
-2. Sign in with any Google account. No credit card is required for the free tier.
-3. Click **Create API key**, choose "Create key in new project" (or an existing project).
-4. Copy the key (starts with `AIza...`).
-5. Set it as an environment variable the backend process can read — **do not put it in `appsettings.json` or commit it anywhere**:
-   - Local dev (PowerShell): `$env:GEMINI_API_KEY = "AIza..."` before running `dotnet run`, or add it to a local (gitignored) `.env`/launch profile.
-   - Docker Compose: add `GEMINI_API_KEY=${GEMINI_API_KEY}` under the API service's `environment:` in `compose.yaml` and export it in your shell before `docker compose up`.
-   - Railway: Project → Variables → add `GEMINI_API_KEY`.
-6. Restart the API. `IAiOrchestrator.IsConfigured` becomes `true` and real AI features activate automatically — no code or config changes needed beyond the key.
+## Limits
 
-### ⚠️ Free-tier data-handling caveat (read before enabling for real students)
+- `AI__TimeoutSeconds`: 30 per attempt; `AI__MaxRetries`: 1.
+- `AI__DailyRequestLimitGlobal`: 1,000 logical calls per UTC day.
+- `AI__DailyRequestLimitPerUser`: 200; the lower applicable plan cap also applies.
+- `Plan.Free.DailyAiRequests` and `Plan.Pro.DailyAiRequests` in platform settings
+  default to 30 and 200. Pro is illustrative; the service has no checkout.
 
-Per Google's own terms, prompts and outputs sent through the **free** Gemini API tier "may be used to improve Google products," including human review. This is a real privacy tradeoff, not a formality:
-
-- For the hackathon demo, this is an accepted, documented limitation (see `docs/SECURITY.md`).
-- The app already minimizes what's sent (only the minimum context needed — no names, emails, or raw account identifiers are placed in prompts; see `docs/AI_ARCHITECTURE.md` for exactly what context is assembled).
-- If this ever needs to go beyond a demo with real students, enabling billing on the Google Cloud project (even at near-$0 actual spend) switches Gemini to the paid-tier data policy, which does **not** train on your data. **Do not enable billing without the developer's explicit approval** — this app will keep working on the free tier until that decision is made.
-
-## Optional fallback credential: `OPENROUTER_API_KEY`
-
-1. Go to **https://openrouter.ai/keys**.
-2. Sign in (GitHub/Google), no card required for free-tier models.
-3. Create a key, copy it.
-4. Set `OPENROUTER_API_KEY` as an environment variable the same way as above.
-
-If this is not set, the orchestrator simply has one fewer fallback option — Gemini alone still works once `GEMINI_API_KEY` is set.
-
-## Non-secret configuration (`appsettings.json` / `AI` section)
-
-These are safe to commit (no secrets) and already follow the existing `AiProviderOptions`-bound pattern in `Program.cs`:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `AI:Model` | `gemini-2.5-flash` | Primary chat/generation model |
-| `AI:TimeoutSeconds` | 30 | Per-request timeout before the orchestrator retries/falls back |
-| `AI:MaxRetries` | 1 | Bounded retries on transient errors only (never on auth/invalid-request errors) |
-| `AI:MaxDailyRequestsPerUser` | 200 | Local per-student daily cap, independent of provider-side rate limits |
-
-See `docs/AI_ARCHITECTURE.md` for the full provider/orchestrator design and `docs/RAG_ARCHITECTURE.md` for embedding-specific configuration.
+Only use fictional material for demonstrations. Tutor messages, selected excerpts,
+and relevant learning context can be transmitted to a configured provider, including
+the fallback. Review each provider's retention terms before using real student data.

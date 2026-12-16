@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useWorkspace } from '../../app/store'
+import { useAccount, useWorkspace } from '../../app/store'
+import { ProfileAvatar } from '../../components/Avatar'
 import Mascot, { type MascotState } from '../../components/Mascot'
 import { MascotStage } from '../../components/MascotStage'
 import { StudyChart } from '../../components/StudyChart'
@@ -23,6 +24,7 @@ type OverviewDashboard = Dashboard & {
 export default function OverviewPage() {
   const { t, i18n } = useTranslation()
   const workspace = useWorkspace()
+  const account = useAccount()
   const metrics = learningMetrics(workspace)
   const location = useLocation()
   // Celebrating (fresh sign-in/sign-up) or a brief greeting wave, then settles into idle for the rest of the
@@ -90,7 +92,7 @@ export default function OverviewPage() {
     <header className="dashboard-kicker between"><p className="eyebrow"><span className="status-point"/> {t('Learning overview')}</p><span><CalendarDays size={15}/> {dateLabel}</span></header>
     <section className="dashboard-hero">
       <div className="hero-copy">
-        <span className="hero-tag"><Sparkles size={14}/> {t('Your learning, at a glance.')}</span>
+        <span className="hero-tag"><ProfileAvatar userId={account?.userId} name={workspace.profile?.name || (backendMode ? t('Student workspace') : 'Alex Morgan')} hasAvatar={workspace.profile?.hasAvatar} version={workspace.profile?.avatarVersion} aria-hidden /> {t('Your learning, at a glance.')}</span>
         <h1>{t('Welcome back')}{profileName ? `, ${profileName}` : ''}</h1>
         <p>{goal?.title || workspace.profile?.goal || t('Build understanding one focused session at a time.')}</p>
         {nextName && <div className="hero-next"><span>{t('Up next')}</span> <strong>{nextName}</strong></div>}

@@ -1,6 +1,7 @@
-import { Eye, RefreshCcw, Search, ShieldAlert, Trash2, UserRoundCog, UserX } from 'lucide-react'
+import { BadgeCheck, Eye, RefreshCcw, Search, ShieldAlert, Sparkles, Trash2, UserRoundCog, UserX } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { ProfileAvatar } from '../../components/Avatar'
 import { Button, Modal } from '../../components/ui'
 import { adminApi } from './api'
 import { useAdminAuth } from './auth'
@@ -52,19 +53,20 @@ export default function AdminUsersPage() {
         {users.data && <div className="admin-table-wrap">
           <table className="admin-table">
             <thead><tr>
-              <th>{t('Display name')}</th><th>{t('Roles')}</th><th>{t('Status')}</th><th>{t('Last sign-in')}</th><th>{t('Documents')}</th><th>{t('Created')}</th><th aria-label={t('Actions')} />
+              <th>{t('Display name')}</th><th>{t('Roles')}</th><th>{t('Plan')}</th><th>{t('Status')}</th><th>{t('Last sign-in')}</th><th>{t('Documents')}</th><th>{t('Created')}</th><th aria-label={t('Actions')} />
             </tr></thead>
             <tbody>
               {users.data.items.map((user) => <tr key={user.id}>
-                <td><div className="admin-user-cell"><span className="admin-avatar small" aria-hidden="true">{(user.displayName || user.email).slice(0, 1).toUpperCase()}</span><div><strong>{user.displayName || '—'}</strong><span>{user.email}</span></div></div></td>
+                <td><div className="admin-user-cell"><ProfileAvatar className="admin-avatar small" userId={user.id} name={user.displayName || user.email} hasAvatar={user.hasAvatar} version={user.avatarVersion} aria-hidden /><div><strong>{user.displayName || '—'}</strong><span>{user.email}</span></div></div></td>
                 <td><div className="admin-badges">{user.roles.map((value) => <Badge key={value} tone={roleTone(value)}>{t(value)}</Badge>)}</div></td>
+                <td><Badge tone={user.plan === 'pro' ? 'violet' : 'neutral'}>{user.plan === 'pro' ? t('Pro') : t('Free')}</Badge></td>
                 <td><Badge tone={user.suspended ? 'red' : 'green'}>{user.suspended ? t('Suspended') : t('Active')}</Badge></td>
                 <td className="admin-nowrap">{date(user.lastLoginAt)}</td>
                 <td>{number(user.documents)}</td>
                 <td className="admin-nowrap">{date(user.createdAt, false)}</td>
                 <td><Button size="small" onClick={() => setSelected(user)}><Eye size={15} />{t('Manage account')}</Button></td>
               </tr>)}
-              {users.data.items.length === 0 && <tr><td colSpan={7}><div className="admin-empty-cell">{t('No records match these filters.')}</div></td></tr>}
+              {users.data.items.length === 0 && <tr><td colSpan={8}><div className="admin-empty-cell">{t('No records match these filters.')}</div></td></tr>}
             </tbody>
           </table>
           <div className="admin-table-summary">
@@ -123,10 +125,16 @@ function UserDialog({ user, onClose, isSuper, onChanged }: {
     onSuccess: async () => { await invalidate(); onClose() },
     onError: (failure) => setError(failure instanceof Error ? failure.message : t('The request could not be completed.')),
   })
+  const setPlan = useMutation({
+    mutationFn: (plan: 'free' | 'pro') => adminApi.setPlan(user!.id, plan),
+    onSuccess: async () => { setMessage(t('Plan updated. Pro is an illustrative preview tier; no payment is collected.')); setError(''); await invalidate() },
+    onError: (failure) => { setMessage(''); setError(failure instanceof Error ? failure.message : t('The request could not be completed.')) },
+  })
 
   const targetIsAdmin = (detail.data?.user.roles ?? user?.roles ?? []).some((value) => value === 'Administrator' || value === 'SuperAdmin')
   const canManage = isSuper || !targetIsAdmin
-  const busy = saveRoles.isPending || status.isPending || revoke.isPending || remove.isPending
+  const busy = saveRoles.isPending || status.isPending || revoke.isPending || remove.isPending || setPlan.isPending
+  const currentPlan = detail.data?.user.plan ?? user?.plan ?? 'free'
 
   return <Modal open={!!user} onOpenChange={(open) => { if (!open) onClose() }} title={t('Account detail')} description={user?.email ?? ''} contentClassName="admin-dialog">
     <PageState loading={detail.isLoading} error={detail.error} onRetry={() => void detail.refetch()}>
@@ -147,7 +155,8 @@ function UserDialog({ user, onClose, isSuper, onChanged }: {
         <AdminPanel title={t('Roles for this account')}>
           <div className="admin-role-picker">
             {['Student', 'Teacher', 'Administrator', 'SuperAdmin'].map((value) => {
-              const blocked = !isSuper && (value === 'Administrator' || value === 'SuperAdmin')
+              const blocked = value === 'Teacher' ? !isSuper || !detail.data?.user.roles.includes('Teacher')
+                : !isSuper && (value === 'Administrator' || value === 'SuperAdmin')
               return <label key={value} className={blocked ? 'disabled' : undefined}>
                 <input type="checkbox" checked={roles.includes(value)} disabled={!canManage || blocked}
                   onChange={(event) => setRoles((current) => event.target.checked ? [...current, value] : current.filter((item) => item !== value))} />
@@ -155,6 +164,7 @@ function UserDialog({ user, onClose, isSuper, onChanged }: {
               </label>
             })}
           </div>
+          <p className="muted">{t('Only a SuperAdmin can grant Teacher access by approving an application on the Teachers page.')}</p>
           <div className="admin-dialog-actions">
             <Button size="small" variant="primary" disabled={!canManage || busy || roles.length === 0} onClick={() => saveRoles.mutate()}><UserRoundCog size={15} />{t('Save roles')}</Button>
             <Button size="small" disabled={!canManage || busy} onClick={() => status.mutate(!detail.data.user.suspended)}>{detail.data.user.suspended ? <>{t('Activate account')}</> : <><UserX size={15} />{t('Suspend account')}</>}</Button>
@@ -163,6 +173,14 @@ function UserDialog({ user, onClose, isSuper, onChanged }: {
               if (window.confirm(`${t('Delete account')} ${detail.data.user.email}?`)) remove.mutate()
             }}><Trash2 size={15} />{t('Delete account')}</Button>}
           </div>
+        </AdminPanel>
+
+        <AdminPanel title={t('Plan')} subtitle={t('No payments are processed. Only a SuperAdmin can assign the illustrative Pro tier; no card is requested.')}>
+          <p className="admin-muted">{t('Current plan')}: <Badge tone={currentPlan === 'pro' ? 'violet' : 'neutral'}>{currentPlan === 'pro' ? t('Pro') : t('Free')}</Badge></p>
+          {isSuper ? <div className="admin-dialog-actions">
+            <Button size="small" variant={currentPlan === 'free' ? 'primary' : undefined} disabled={busy || currentPlan === 'free'} onClick={() => setPlan.mutate('free')}><BadgeCheck size={15} />{t('Set Free plan')}</Button>
+            <Button size="small" variant={currentPlan === 'pro' ? 'primary' : undefined} disabled={busy || currentPlan === 'pro'} onClick={() => setPlan.mutate('pro')}><Sparkles size={15} />{t('Set Pro plan')}</Button>
+          </div> : <p className="admin-muted">{t('Only a SuperAdmin can change a plan tier.')}</p>}
         </AdminPanel>
 
         <AdminPanel title={t('Recent activity')}>

@@ -6,7 +6,7 @@ export { parseSseFrames }
 
 export const backendMode = import.meta.env.VITE_API_MODE === 'real'
 const base = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '')
-type Account = { userId: string; displayName: string; roles: string[] }
+type Account = { userId: string; displayName: string; roles: string[]; hasAvatar?: boolean; avatarVersion?: string | null; plan?: 'free' | 'pro' }
 type Token = { accessToken: string; expiresAt: string; account: Account }
 type RealConcept = Omit<Concept, 'mastery'> & { mastery: number | null }
 type RealWorkspace = Omit<Workspace, 'concepts' | 'documents' | 'decks'> & { concepts: RealConcept[]; documents: ServerDocument[]; decks: ServerDeck[] }
@@ -49,6 +49,35 @@ export type TutorTurnInput = { message: string; conversationId: string; conceptI
 // (deltaText empty on that frame) - resolved by a parallel non-streaming call on the backend, see TutorService.
 export type TutorStreamFrame = { deltaText: string; isFinal: boolean; inputTokens?: number; outputTokens?: number; citations?: TutorCitationDto[]; followUps?: string[] }
 export type VerificationPending = { verificationRequired: true; email: string; resendCooldownSeconds?: number }
+export type PlanTierInfo = {
+  key: 'free' | 'pro'; name: string; priceLabel: string; billingNote: string; dailyAiRequests: number
+  features: string[]; current: boolean; purchaseAvailable: boolean; availabilityNote: string | null
+}
+export type PlanOverview = {
+  currentPlan: 'free' | 'pro'; currentPlanName: string; dailyAiUsed: number; dailyAiLimit: number
+  paymentsEnabled: boolean; proAvailable: boolean; notice: string; tiers: PlanTierInfo[]
+}
+export type TeacherApplicationStatus = 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn'
+export type TeacherApplicationDto = {
+  id: string; userId: string; email: string; accountName: string; fullName: string; institution: string
+  subjectArea: string; motivation: string; status: TeacherApplicationStatus; reviewNote: string | null
+  createdAt: string; updatedAt: string; reviewedAt: string | null; reviewedByEmail: string | null
+}
+export type TeacherApplicationInput = { fullName: string; institution: string; subjectArea: string; motivation: string }
+export type TeacherApplicationMine = { isTeacher: boolean; application: TeacherApplicationDto | null }
+export type ClassroomSummary = {
+  id: string; name: string; createdAt: string; students: number; acceptedStudents: number; assignments: number
+}
+export type RosterMember = { studentId: string; name: string; email: string; accepted: boolean; acceptedAt: string | null; createdAt: string }
+export type TeacherAssignment = {
+  id: string; title: string; dueAt: string; isGraded: boolean; assessmentId: string | null; submissions: number; completed: number
+}
+export type StudentSearchResult = { id: string; email: string; name: string }
+export type ClassroomProgress = {
+  members: { studentId: string; name: string }[]
+  submissions: { studentId: string; assignmentId: string; score: number | null; completed: boolean }[]
+  weaknesses: { concept: string; learners: number }[]
+}
 
 let token: Token | undefined
 let refreshing: Promise<Token> | undefined
@@ -169,7 +198,8 @@ export const http = {
     sessionVersion += 1
     token = undefined
   },
-  sessionCount: () => authorized<{ activeCount: number }>('/auth/sessions'),
+  profileSessions: () => authorized<{ id: string; current: boolean; startedAt: string; lastIssuedAt: string; expiresAt: string }[]>('/profile/sessions'),
+  revokeSession: (id: string) => authorized<void>(`/profile/sessions/${encodeURIComponent(id)}`, 'DELETE'),
   revokeOtherSessions: () => authorized<{ activeCount: number }>('/auth/sessions/revoke-others', 'POST'),
   submitFeedback(category: 'general' | 'bug' | 'content' | 'ai' | 'account', subject: string, message: string, rating?: number) {
     return authorized<{ id: string }>('/feedback', 'POST', { category, subject, message, rating })
@@ -187,6 +217,30 @@ export const http = {
     }
   },
   profile: (input: DemoProfile) => authorized<DemoProfile>('/profile', 'PUT', input),
+  accountPlan: () => authorized<PlanOverview>('/account/plan'),
+  uploadAvatar: (file: File) => {
+    const data = new FormData()
+    data.append('file', file)
+    return authorized<{ hasAvatar: boolean; avatarVersion: string }>('/profile/avatar', 'PUT', data)
+  },
+  deleteAvatar: () => authorized<void>('/profile/avatar', 'DELETE'),
+  avatar: (userId: string, version: string) => authorized<Blob>(`/profile/avatar/${encodeURIComponent(userId)}?v=${encodeURIComponent(version)}`, 'GET', undefined, true),
+  teacherApplication: () => authorized<TeacherApplicationMine>('/teacher-application'),
+  submitTeacherApplication: (input: TeacherApplicationInput) => authorized<TeacherApplicationDto>('/teacher-applications', 'POST', input),
+  withdrawTeacherApplication: (id: string) => authorized<void>(`/teacher-applications/${encodeURIComponent(id)}`, 'DELETE'),
+  classrooms: () => authorized<ClassroomSummary[]>('/teacher/classrooms'),
+  createClassroom: (name: string) => authorized<{ id: string; name: string }>('/teacher/classrooms', 'POST', { name }),
+  renameClassroom: (id: string, name: string) => authorized<{ id: string; name: string }>(`/teacher/classrooms/${id}`, 'PUT', { name }),
+  deleteClassroom: (id: string) => authorized<void>(`/teacher/classrooms/${id}`, 'DELETE'),
+  roster: (room: string) => authorized<RosterMember[]>(`/teacher/classrooms/${room}/roster`),
+  removeMember: (room: string, student: string) => authorized<void>(`/teacher/classrooms/${room}/memberships/${student}`, 'DELETE'),
+  teacherAssignments: (room: string) => authorized<TeacherAssignment[]>(`/teacher/classrooms/${room}/assignments`),
+  deleteAssignment: (room: string, id: string) => authorized<void>(`/teacher/classrooms/${room}/assignments/${id}`, 'DELETE'),
+  searchStudents: (q: string) => authorized<StudentSearchResult[]>(`/teacher/classrooms/students/search?q=${encodeURIComponent(q)}`),
+  inviteStudent: (room: string, studentId: string) => authorized<void>(`/teacher/classrooms/${room}/memberships`, 'POST', { studentId }),
+  createAssignment: (room: string, input: { title: string; dueAt: string; assessmentId?: string | null }) =>
+    authorized<TeacherAssignment>(`/teacher/classrooms/${room}/assignments`, 'POST', input),
+  classroomProgress: (room: string) => authorized<ClassroomProgress>(`/teacher/classrooms/${room}/progress`),
   preferences: (input: Preferences) => authorized<Preferences>('/preferences', 'PUT', input),
   saveSubject: (input: Omit<Subject, 'id'>, id?: string) => authorized<Subject>(id ? `/subjects/${id}` : '/subjects', id ? 'PUT' : 'POST', input),
   deleteSubject: (id: string) => authorized<void>(`/subjects/${id}`, 'DELETE'),

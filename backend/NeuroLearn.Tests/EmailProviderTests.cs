@@ -24,7 +24,7 @@ public sealed class EmailProviderTests
     {
         var handler = new ScriptedHandler(Token("access-1"), Ok(), Ok());
         var sender = Delivery(Gmail(), handler);
-        var message = AuthEmailTemplates.Verification("student@example.test", "001234", "az", 10);
+        var message = AuthEmailTemplates.Verification("student@example.test", "001234", "es", 10);
 
         await sender.SendAsync(message, CancellationToken.None);
         await sender.SendAsync(message, CancellationToken.None);
@@ -56,7 +56,7 @@ public sealed class EmailProviderTests
         Assert.Contains("Content-Type: text/html; charset=\"UTF-8\"", mime);
         var html = System.Net.WebUtility.HtmlDecode(DecodePart(mime, "text/html"));
         var plain = DecodePart(mime, "text/plain");
-        Assert.Contains("E-poçt ünvanınızı təsdiqləyin", html);
+        Assert.Contains("Verifica tu correo electrónico", html);
         Assert.Contains("001234", html);
         Assert.Contains("001234", plain);
 
@@ -141,7 +141,7 @@ public sealed class EmailProviderTests
         // The subject is RFC 2047 encoded, so the injected text never becomes its own header line.
         Assert.DoesNotContain("Bcc:", mime);
         Assert.DoesNotContain("Bcc:", DecodePart(mime, "text/html"));
-        Assert.Single(mime.Split("\r\n").Where(line => line.StartsWith("Subject:", StringComparison.Ordinal)));
+        Assert.Single(mime.Split("\r\n"), line => line.StartsWith("Subject:", StringComparison.Ordinal));
     }
 
     [Fact]

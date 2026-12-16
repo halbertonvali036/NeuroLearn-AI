@@ -12,7 +12,43 @@ public static class CoreRoutes
     {
         var account = root.MapGroup("").WithTags("Workspace");
         account.MapGet("/workspace", (HttpContext http, WorkspaceService service, CancellationToken ct) => service.Workspace(http.User.Owner(), ct));
+        account.MapGet("/account/plan", (HttpContext http, PlanService plans, CancellationToken ct) => plans.GetAsync(http.User.Owner(), ct));
+        account.MapPut("/profile/avatar", async Task<IResult> (HttpContext http, ProfileAvatars avatars, CancellationToken ct) =>
+        {
+            if (!http.Request.HasFormContentType) return Results.Problem(statusCode: 415, title: "Use multipart/form-data");
+            var form = await http.Request.ReadFormAsync(ct);
+            if (form.Files.Count != 1 || form.Files[0] is not { } file) throw RequestProblem.Invalid("Attach one image file.");
+            if (file.Length <= 0) throw RequestProblem.Invalid("Choose an image file to upload.");
+            if (file.Length > ProfileAvatars.MaxBytes) throw RequestProblem.Invalid("Profile pictures must be 2 MB or smaller.");
+            await using var stream = file.OpenReadStream();
+            var key = await avatars.UploadAsync(http.User.Owner(), stream, ct);
+            return Results.Ok(new { hasAvatar = true, avatarVersion = key.ToString("N") });
+        }).RequireRateLimiting("uploads").WithTags("Profile");
+        account.MapDelete("/profile/avatar", async (HttpContext http, ProfileAvatars avatars, CancellationToken ct) =>
+        {
+            await avatars.RemoveAsync(http.User.Owner(), ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("uploads").WithTags("Profile");
+        account.MapGet("/profile/avatar/{userId:guid}", async (Guid userId, HttpContext http, ProfileAvatars avatars, CancellationToken ct) =>
+        {
+            // Any signed-in account may view a profile picture by user id; pictures are non-sensitive by design and
+            // the owning account controls upload/removal. No email, role or plan data is exposed here.
+            var key = await avatars.AvatarKeyAsync(userId, ct) ?? throw RequestProblem.Missing();
+            var (stream, contentType) = await avatars.OpenAsync(key, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            http.Response.Headers.ETag = $"\"{key:N}\"";
+            return Results.Stream(stream, contentType);
+        }).WithTags("Profile");
         account.MapGet("/profile", (HttpContext http, WorkspaceService service, CancellationToken ct) => service.Profile(http.User.Owner(), ct));
+        account.MapGet("/profile/sessions", (HttpContext http, WorkspaceService service, CancellationToken ct) =>
+            service.ActiveSessions(http.User.Owner(), http.User.Family(), ct));
+        account.MapDelete("/profile/sessions/{id:guid}", async (Guid id, HttpContext http, Sessions sessions, CancellationToken ct) =>
+        {
+            if (id == http.User.Family()) throw RequestProblem.Invalid("Use sign out to end your current session.");
+            await sessions.Logout(http.User.Owner(), id, ct);
+            return Results.NoContent();
+        });
         account.MapPut("/profile", (ProfileDto input, HttpContext http, WorkspaceService service, CancellationToken ct) => service.SaveProfile(http.User.Owner(), input, ct));
         account.MapGet("/preferences", (HttpContext http, WorkspaceService service, CancellationToken ct) => service.Preferences(http.User.Owner(), ct));
         account.MapPut("/preferences", (PreferencesDto input, HttpContext http, WorkspaceService service, CancellationToken ct) => service.SavePreferences(http.User.Owner(), input, ct));

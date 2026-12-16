@@ -131,6 +131,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, te
 .auth-console { min-width: 0; display: grid; grid-template-rows: auto 1fr auto; padding: clamp(20px, 3.4vw, 58px); background: var(--shell-background); }
 .auth-controls, .auth-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .auth-controls .actions { gap: 5px; }
+.auth-intent { display: flex; gap: 8px 18px; flex-wrap: wrap; margin-block: 12px; }
+.auth-intent label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.auth-intent small { color: var(--muted); }
 .auth-language { display: flex; position: relative; align-items: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding-left: 7px; color: var(--muted); }
 .auth-language select { min-height: 34px; border: 0; padding: 4px 5px; font-size: .74rem; margin-top: 0; }
 .auth-form-slot { display: grid; place-items: center; min-width: 0; padding-block: 2rem; }

@@ -19,7 +19,7 @@ public sealed class StudyPlanExplanationService(LearningDb db, IAiOrchestrator o
         if (plan.Tasks.Length == 0) return "No tasks were scheduled for this period.";
 
         var language = await db.Preferences.AsNoTracking().Where(p => p.UserId == ownerId).Select(p => p.Language).FirstOrDefaultAsync(ct) ?? "en";
-        var languageName = language switch { "az" => "Azerbaijani", "tr" => "Turkish", _ => "English" };
+        var languageName = language switch { "es" => "Spanish", "tr" => "Turkish", _ => "English" };
 
         var data = new StringBuilder();
         foreach (var task in plan.Tasks.OrderBy(t => t.Date).ThenBy(t => t.StartMinute))
@@ -32,13 +32,14 @@ public sealed class StudyPlanExplanationService(LearningDb db, IAiOrchestrator o
 
         var instruction =
             $"You are an educational progress coach. Respond in {languageName}. The SCHEDULED PLAN below was already " +
-            "computed and saved by a deterministic scheduler - it is server-computed and trustworthy, not something " +
+            "computed and saved by a deterministic scheduler, not something " +
             "to second-guess or change. Write a short, encouraging narrative explaining the logic of this schedule: why " +
             "these tasks, in roughly this order, across these days. Reference the engine's own stated reasons where " +
             "given. Never propose a different task, time, or duration than what is listed - you are explaining this " +
-            "exact plan, not revising it.\n\nSCHEDULED PLAN:\n" + data;
+            "exact plan, not revising it. " + EducationalPrompts.Boundary;
 
-        var prompt = new AiPrompt(instruction, "Explain this study plan.", [], "LearningExplanation");
+        var goal = await db.Profiles.Where(p => p.UserId == ownerId).Select(p => p.Goal).SingleOrDefaultAsync(ct);
+        var prompt = new AiPrompt(instruction, "Explain this study plan.", [EducationalPrompts.Context($"Goal: {goal}\nPlan: {data}")], "LearningExplanation");
         var response = await orchestrator.GenerateAsync(ownerId, prompt, ct);
         return KnowledgeGapExplanationService.ParseExplanation(response.Json);
     }

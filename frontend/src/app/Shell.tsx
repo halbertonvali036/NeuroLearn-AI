@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { ProfileAvatar } from '../components/Avatar'
 import { GalaxySky } from '../components/GalaxySky'
 import { Button, ErrorState, Modal, Pill, Skeleton, cn } from '../components/ui'
 import { displayDay } from '../domain/learning'
@@ -108,7 +109,7 @@ export default function Shell() {
       <Navigation compact={compact} />
       <Dropdown.Root><Dropdown.Trigger asChild>
         <button type="button" className="sidebar-footer sidebar-profile" aria-label={t('Sidebar profile menu')}>
-          <span className="avatar sidebar-avatar">{initials || <User size={16} />}</span>
+          <ProfileAvatar className="sidebar-avatar" userId={account?.userId} name={profile} hasAvatar={workspace.profile?.hasAvatar} version={workspace.profile?.avatarVersion} fallback={initials || <User size={16} />} aria-hidden />
           <span className="sidebar-footer-label profile-name"><strong>{profile}</strong><small>{role}</small></span>
           <ChevronsUpDown size={15} className="sidebar-footer-label profile-chevron" />
         </button>
@@ -146,7 +147,7 @@ export default function Shell() {
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}><Dropdown.Label className="dropdown-label">{t('Language')}</Dropdown.Label><Dropdown.RadioGroup value={preferences.language} onValueChange={(code) => { const selected = languages.find((language) => language.code === code); if (selected) set({ language: selected.code }) }}>{languages.map((language) => <Dropdown.RadioItem key={language.code} className="dropdown-item" value={language.code}><Dropdown.ItemIndicator>✓</Dropdown.ItemIndicator>{language.name}</Dropdown.RadioItem>)}</Dropdown.RadioGroup></Dropdown.Content></Dropdown.Portal>
           </Dropdown.Root>
           <Button size="icon" variant="ghost" className="bell-button" aria-label={t('Notifications')} onClick={() => { setNotifications(true); setSeen(true) }}><Bell size={19} />{(backendMode ? !!inbox.data?.unread : !seen && !!deadlines.length) && <i />}</Button>
-          <Dropdown.Root><Dropdown.Trigger asChild><Button className="profile-trigger" variant="ghost" aria-label={t('Profile menu')}><span className="avatar">{initials}</span><span className="profile-name"><strong>{profile}</strong><small>{t(backendMode ? 'Workspace' : 'Demo student')}</small></span><ChevronDown size={14} className="profile-chevron" /></Button></Dropdown.Trigger>
+          <Dropdown.Root><Dropdown.Trigger asChild><Button className="profile-trigger" variant="ghost" aria-label={t('Profile menu')}><ProfileAvatar userId={account?.userId} name={profile} hasAvatar={workspace.profile?.hasAvatar} version={workspace.profile?.avatarVersion} fallback={initials || <User size={15} />} aria-hidden /><span className="profile-name"><strong>{profile}</strong><small>{t(backendMode ? 'Workspace' : 'Demo student')}</small></span><ChevronDown size={14} className="profile-chevron" /></Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="dropdown-content" align="end" sideOffset={10}>
               <Dropdown.Label className="dropdown-label">{profile}</Dropdown.Label>
               <Dropdown.Item asChild className="dropdown-item"><Link to="/app/settings">{t('Settings')}</Link></Dropdown.Item>

@@ -15,6 +15,13 @@ public sealed class UserProfile
     public Guid UserId { get; set; }
     public string Name { get; set; } = "";
     public string Goal { get; set; } = "";
+    [System.ComponentModel.DataAnnotations.MaxLength(500)]
+    public string Biography { get; set; } = "";
+    [System.ComponentModel.DataAnnotations.MaxLength(80)]
+    public string EducationLevel { get; set; } = "";
+    /// <summary>Key of the current avatar blob in <see cref="FileBlob"/>. Null when no picture is uploaded.</summary>
+    public Guid? AvatarKey { get; set; }
+    public PlanTier Plan { get; set; } = PlanTier.Free;
 }
 
 public sealed class UserPreferences

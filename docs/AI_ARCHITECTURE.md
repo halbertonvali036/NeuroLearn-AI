@@ -11,10 +11,10 @@ Feature services (ITutorService, IQuizGenerationService, IFlashcardGenerationSer
       IAiOrchestrator          ← the ONLY thing feature services talk to for model inference
             │  (ownerId, AiPrompt, CancellationToken)
             ▼
-      IAiProvider (×N, priority-ordered: Gemini → OpenRouter)
+      IAiProvider (Groq → OpenRouter → explicitly enabled Gemini)
             │
             ▼
-   Gemini / OpenRouter HTTP APIs
+   Groq / OpenRouter / Gemini HTTP APIs
 ```
 
 Feature services never call `IAiProvider` directly, and never see provider-specific request/response shapes. This is what makes the provider swappable (a third provider — e.g. a sponsor credit — only needs one new `IAiProvider` implementation) and what makes automated testing of feature logic possible without any network access (inject a fake `IAiOrchestrator`).
@@ -30,10 +30,11 @@ Feature services never call `IAiProvider` directly, and never see provider-speci
 
 | Provider | File | Chat | Streaming | Embeddings | Structured output |
 |---|---|---|---|---|---|
-| Gemini (primary) | `NeuroLearn.Infrastructure/GeminiProvider.cs` | ✅ `generateContent` | ✅ `streamGenerateContent` (SSE) | ✅ `embedContent` (`gemini-embedding-001`) | ✅ native `responseSchema` |
-| OpenRouter (fallback) | `NeuroLearn.Infrastructure/OpenRouterProvider.cs` | ✅ `/chat/completions` | ✅ SSE | ❌ throws `ProviderUnavailable` | best-effort only (free models have inconsistent JSON-mode support) |
+| Groq (primary) | `NeuroLearn.Infrastructure/GroqProvider.cs` | `/chat/completions` | SSE | No | Strict JSON schema for GPT-OSS |
+| OpenRouter (fallback) | `NeuroLearn.Infrastructure/OpenRouterProvider.cs` | `/chat/completions` | SSE | No | JSON object with application validation |
+| Gemini (opt-in) | `NeuroLearn.Infrastructure/GeminiProvider.cs` | `generateContent` | `streamGenerateContent` | `gemini-embedding-001` | Native `responseSchema` |
 
-Both read their API key directly from configuration (`GEMINI_API_KEY`, `OPENROUTER_API_KEY` — see `docs/AI_PROVIDER_SETUP.md`) via the **request header** (`x-goog-api-key` for Gemini), never a query string — query strings get logged by the default `HttpClientFactory` logging handler, which would otherwise leak the key.
+Adapters send keys only via request headers. See [AI provider setup](AI_PROVIDER_SETUP.md) for environment variables, quotas and verification.
 
 ## Configuration surface
 

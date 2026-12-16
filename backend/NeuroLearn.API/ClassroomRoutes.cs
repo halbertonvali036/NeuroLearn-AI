@@ -9,13 +9,24 @@ public static class ClassroomRoutes
         var teacher = root.MapGroup("/teacher/classrooms").WithTags("Teacher classrooms").RequireAuthorization("classroomTeacher");
         teacher.MapGet("", (HttpContext http, Classrooms service, CancellationToken ct) => service.List(http.User.Owner(), ct));
         teacher.MapPost("", (ClassroomInput input, HttpContext http, Classrooms service, CancellationToken ct) => service.Create(http.User.Owner(), input, ct));
+        teacher.MapPut("/{id:guid}", (Guid id, ClassroomInput input, HttpContext http, Classrooms service, CancellationToken ct) =>
+            service.Rename(http.User.Owner(), id, input, ct));
+        teacher.MapDelete("/{id:guid}", async (Guid id, HttpContext http, Classrooms service, CancellationToken ct) =>
+        { await service.Delete(http.User.Owner(), id, ct); return Results.NoContent(); });
+        teacher.MapGet("/{id:guid}/roster", (Guid id, HttpContext http, Classrooms service, CancellationToken ct) => service.Roster(http.User.Owner(), id, ct));
+        teacher.MapDelete("/{id:guid}/memberships/{studentId:guid}", async (Guid id, Guid studentId, HttpContext http, Classrooms service, CancellationToken ct) =>
+        { await service.RemoveMember(http.User.Owner(), id, studentId, ct); return Results.NoContent(); });
+        teacher.MapGet("/{id:guid}/assignments", (Guid id, HttpContext http, Classrooms service, CancellationToken ct) => service.TeacherAssignments(http.User.Owner(), id, ct));
+        teacher.MapDelete("/{id:guid}/assignments/{assignmentId:guid}", async (Guid id, Guid assignmentId, HttpContext http, Classrooms service, CancellationToken ct) =>
+        { await service.DeleteAssignment(http.User.Owner(), id, assignmentId, ct); return Results.NoContent(); });
+        teacher.MapGet("/question-banks", (HttpContext http, Classrooms service, CancellationToken ct) => service.QuestionBanks(http.User.Owner(), ct));
         teacher.MapPost("/{id:guid}/memberships", async (Guid id, InviteInput input, HttpContext http, Classrooms service, CancellationToken ct) =>
-        { await service.Invite(http.User.Owner(), id, input.StudentId, ct); return Results.NoContent(); });
+        { await service.Invite(http.User.Owner(), id, input.StudentId, ct); return Results.NoContent(); }).RequireRateLimiting("invitations");
         teacher.MapPost("/{id:guid}/assignments", (Guid id, AssignmentInput input, HttpContext http, Classrooms service, CancellationToken ct) =>
             service.CreateAssignment(http.User.Owner(), id, input, ct));
         teacher.MapGet("/{id:guid}/progress", (Guid id, HttpContext http, Classrooms service, CancellationToken ct) => service.Progress(http.User.Owner(), id, ct));
 
-        var member = root.MapGroup("/classrooms").WithTags("Classroom membership");
+        var member = root.MapGroup("/classrooms").WithTags("Classroom membership").RequireAuthorization();
         member.MapGet("/memberships", (HttpContext http, Classrooms service, CancellationToken ct) => service.Memberships(http.User.Owner(), ct));
         member.MapPut("/{id:guid}/membership", async (Guid id, HttpContext http, Classrooms service, CancellationToken ct) =>
         { await service.Accept(http.User.Owner(), id, ct); return Results.NoContent(); });

@@ -67,14 +67,15 @@ test.describe('premium administration design', () => {
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#f7f4fc')
 
     // The language switch keeps driving the existing translation table.
-    await page.locator('.admin-language select').selectOption('az')
-    await expect(page.locator('html')).toHaveAttribute('lang', 'az')
+    await page.locator('.admin-language select').selectOption('es')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
 
     // Verify the empty state with real data before testing the chart with sample points.
     await page.goto('/admin/ai')
-    await expect(page.getByRole('heading', { name: 'Gündəlik həcm' })).toBeVisible()
-    const usage = page.locator('.admin-panel').filter({ has: page.getByRole('heading', { name: 'Gündəlik həcm' }) })
-    await expect(usage.locator('.admin-chart').or(usage.getByText('Hələ məlumat yoxdur'))).toBeVisible()
+    const volume = page.getByRole('heading', { name: 'Volumen diario' })
+    await expect(volume).toBeVisible()
+    const usage = page.locator('.admin-panel').filter({ has: volume })
+    await expect(usage.locator('.admin-chart').or(usage.getByText('Aún no hay datos'))).toBeVisible()
     await page.route('**/api/v1/admin/ai/usage?*', async (route) => {
       const response = await route.fetch()
       const data = await response.json()

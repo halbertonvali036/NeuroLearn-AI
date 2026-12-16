@@ -1,11 +1,10 @@
-import type { Language, Preferences } from '../domain/models'
+import type { Preferences } from '../domain/models'
 import { create } from 'zustand'
 import { getSessionRevision, notifyApiError, useApp } from './store'
 import { backendMode, http } from '../services/http'
+import { supportedLanguage } from './languages'
 
-export const languages: { code: Language; name: string }[] = [
-  { code: 'en', name: 'English' }, { code: 'az', name: 'Azərbaycanca' }, { code: 'tr', name: 'Türkçe' },
-]
+export { languages } from './languages'
 
 type PublicPreferences = Pick<Preferences, 'theme' | 'language' | 'motion'>
 const publicKey = 'neurolearn.public-appearance'
@@ -15,7 +14,7 @@ function readPublicAppearance(): PublicPreferences {
     const saved = JSON.parse(localStorage.getItem(publicKey) ?? '{}')
     return {
       theme: saved.theme === 'light' || saved.theme === 'system' ? saved.theme : defaults.theme,
-      language: languages.find(({ code }) => code === saved.language)?.code ?? defaults.language,
+      language: supportedLanguage(saved.language),
       motion: saved.motion === true,
     }
   } catch { return defaults }

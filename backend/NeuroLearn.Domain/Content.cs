@@ -114,6 +114,7 @@ public sealed class TutorMessage : Record
 
 public sealed class AiRequest : OwnedRecord
 {
+    public int? ElapsedMs { get; set; }
     public string Provider { get; set; } = "";
     public string Model { get; set; } = "";
     public string Status { get; set; } = "";

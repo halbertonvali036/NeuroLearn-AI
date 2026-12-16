@@ -5,11 +5,10 @@ RUN dotnet publish NeuroLearn.API/NeuroLearn.API.csproj -c Release -o /publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
-# OCR fallback for scanned PDFs (DocumentTextExtractor): tesseract-ocr + language data (eng/tur reliable,
-# aze included but lower-confidence - see OcrOptions' doc comment) and poppler-utils for pdftoppm rasterization.
+# OCR fallback for scanned PDFs: English, Turkish, Spanish and pdftoppm rasterization.
 # Disableable without a rebuild via Documents__Ocr__Enabled=false if this proves too heavy on a modest container.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tesseract-ocr tesseract-ocr-eng tesseract-ocr-tur tesseract-ocr-aze poppler-utils \
+    tesseract-ocr tesseract-ocr-eng tesseract-ocr-tur tesseract-ocr-spa poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /publish .
 # Workstation GC (not Server GC's per-core heap) plus a 300MiB hard heap cap keep the managed heap well under

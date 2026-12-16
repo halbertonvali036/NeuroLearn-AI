@@ -7,11 +7,18 @@ namespace NeuroLearn.Infrastructure;
 public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum, AssessmentService assessments, PlannerService planner,
     Documents documents, Productivity productivity, TimeProvider clock)
 {
-    public async Task<ProfileDto> Profile(Guid owner, CancellationToken ct) =>
-        await (from p in db.Profiles.AsNoTracking()
-               join u in db.Users.AsNoTracking() on p.UserId equals u.Id
-               where p.UserId == owner
-               select new ProfileDto(p.Name, p.Goal, u.Email ?? "", u.CreatedAt)).SingleAsync(ct);
+    public async Task<ProfileDto> Profile(Guid owner, CancellationToken ct)
+    {
+        var row = await (from p in db.Profiles.AsNoTracking()
+                         join u in db.Users.AsNoTracking() on p.UserId equals u.Id
+                         where p.UserId == owner
+                         select new { Profile = p, Email = u.Email ?? "", u.CreatedAt }).SingleAsync(ct);
+        return ToProfile(row.Profile, row.Email, row.CreatedAt);
+    }
+
+    private static ProfileDto ToProfile(UserProfile profile, string email, DateTimeOffset createdAt) =>
+        new(profile.Name, profile.Goal, email, createdAt, profile.AvatarKey.HasValue, profile.AvatarKey?.ToString("N"),
+            profile.Plan == PlanTier.Pro ? "pro" : "free", profile.Biography, profile.EducationLevel);
 
     public async Task<ProfileDto> SaveProfile(Guid owner, ProfileDto profile, CancellationToken ct)
     {
@@ -19,11 +26,30 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
         var entry = await db.Profiles.SingleAsync(p => p.UserId == owner, ct);
         entry.Name = CurriculumService.Required(profile.Name, 40);
         entry.Goal = profile.Goal?.Trim() ?? "";
+        // Older clients omit these fields. An explicit empty string clears them.
+        if (profile.Biography is { } biography) entry.Biography = biography.Trim();
+        if (profile.EducationLevel is { } level) entry.EducationLevel = level.Trim();
+        if (entry.Name.Length < 2 || entry.Goal.Length > 120 || entry.Biography.Length > 500 || entry.EducationLevel.Length > 80 ||
+            entry.Name.Contains('\0') || entry.Goal.Contains('\0') || entry.Biography.Contains('\0') || entry.EducationLevel.Contains('\0'))
+            throw RequestProblem.Invalid("Check the profile field lengths and remove invalid characters.");
         var user = await db.Users.SingleAsync(u => u.Id == owner, ct);
         user.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(entry.Name, entry.Goal, user.Email ?? "", user.CreatedAt);
+        return ToProfile(entry, user.Email ?? "", user.CreatedAt);
+    }
+
+    public Task<List<ProfileSessionDto>> ActiveSessions(Guid owner, Guid current, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        // Include rotated tokens for the original sign-in time, but only list live families.
+        return db.RefreshTokens.Where(token => token.OwnerId == owner)
+            .GroupBy(token => token.Family)
+            .Where(group => group.Any(token => token.RevokedAt == null && token.ExpiresAt > now))
+            .OrderByDescending(group => group.Key == current).ThenByDescending(group => group.Max(token => token.CreatedAt))
+            .Select(group => new ProfileSessionDto(group.Key, group.Key == current, group.Min(token => token.CreatedAt),
+                group.Max(token => token.CreatedAt), group.Max(token => token.ExpiresAt)))
+            .ToListAsync(ct);
     }
 
     public async Task<PreferencesDto> Preferences(Guid owner, CancellationToken ct) =>
@@ -31,7 +57,7 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
 
     public async Task<PreferencesDto> SavePreferences(Guid owner, PreferencesDto input, CancellationToken ct)
     {
-        if (input.Language is not ("en" or "az" or "tr") || input.Theme is not ("light" or "dark" or "system") || input.Font is < 90 or > 130)
+        if (input.Language is not ("en" or "es" or "tr") || input.Theme is not ("light" or "dark" or "system") || input.Font is < 90 or > 130)
             throw RequestProblem.Invalid("Unsupported language, theme or font size.");
         PlannerService.FindTimeZone(input.TimeZone);
         await using var transaction = await db.LockOwner(owner, ct);
@@ -131,7 +157,7 @@ public sealed class WorkspaceService(LearningDb db, CurriculumService curriculum
         .Select(a => new StudyEntryDto(a.Id, a.Title, a.Minutes, a.CreatedAt, a.SubjectId, a.Kind, null)).ToArrayAsync(ct);
 
     private static PreferencesDto PreferenceDto(UserPreferences p) =>
-        new(p.Theme, p.Language, p.Font, p.Contrast, p.Motion, p.Spacing, p.Notifications, p.TimeZone,
+        new(p.Theme, p.Language == "az" ? "en" : p.Language, p.Font, p.Contrast, p.Motion, p.Spacing, p.Notifications, p.TimeZone,
             p.StudyReminders, p.ExamReminders, p.PlanNotifications, p.Announcements, p.PreferredStudyMinutes, p.SidebarCompact);
 
     public static DateTimeOffset LocalStart(DateOnly day, TimeZoneInfo zone)

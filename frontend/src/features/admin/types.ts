@@ -23,6 +23,15 @@ export type AdminOverview = {
 export type AdminUser = {
   id: string; email: string; displayName: string; roles: string[]; suspended: boolean
   createdAt: string; lastLoginAt: string | null; documents: number; aiRequests30d: number
+  hasAvatar?: boolean; avatarVersion?: string | null; plan?: PlanTierKey
+}
+
+export type PlanTierKey = 'free' | 'pro'
+export type TeacherApplicationStatus = 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn'
+export type AdminTeacherApplication = {
+  id: string; userId: string; email: string; accountName: string; fullName: string; institution: string
+  subjectArea: string; motivation: string; status: TeacherApplicationStatus; reviewNote: string | null
+  createdAt: string; updatedAt: string; reviewedAt: string | null; reviewedByEmail: string | null
 }
 
 export type AdminUserFacets = {
@@ -46,6 +55,7 @@ export type AdminRoles = { roles: AdminRoleInfo[]; permissions: AdminPermissionI
 export type AdminTeacher = {
   id: string; email: string; displayName: string; suspended: boolean; createdAt: string
   classrooms: number; students: number; assignments: number
+  hasAvatar?: boolean; avatarVersion?: string | null; plan?: PlanTierKey
 }
 
 export type AdminAiProvider = { name: string; configured: boolean; streaming: boolean; embeddings: boolean }

@@ -12,6 +12,7 @@ export default function AdminAiPage() {
   const number = useNumberFormat()
   const reducedMotion = usePrefersReducedMotion()
   const [days, setDays] = useState(30)
+  const health = useQuery({ queryKey: ['admin', 'providers', days], queryFn: () => adminApi.providerHealth(days) })
   const usage = useQuery({ queryKey: ['admin', 'ai', days], queryFn: () => adminApi.aiUsage(days) })
   return <>
     <AdminPageHeader title={t('AI management')} description={t('Usage, failure rate and provider readiness recorded by the AI orchestrator. Credentials and provider pricing are never exposed.')}
@@ -19,7 +20,7 @@ export default function AdminAiPage() {
         <select value={days} aria-label={t('Filter')} onChange={(event) => setDays(Number(event.target.value))}>
           {[7, 14, 30, 60, 90].map((value) => <option key={value} value={value}>{value} {t('days')}</option>)}
         </select>
-        <Button size="small" onClick={() => void usage.refetch()} disabled={usage.isFetching}><RefreshCw size={15} />{t('Refresh')}</Button>
+        <Button size="small" onClick={() => { void usage.refetch(); void health.refetch() }} disabled={usage.isFetching}><RefreshCw size={15} />{t('Refresh')}</Button>
       </>} />
     <PageState loading={usage.isLoading} error={usage.error} onRetry={() => void usage.refetch()}>
       {usage.data && <div className="admin-stack">
@@ -31,11 +32,14 @@ export default function AdminAiPage() {
         </div>
 
         <div className="admin-provider-grid">
-          {usage.data.providers.map((provider) => <AdminPanel key={provider.name} className="admin-provider">
+          {usage.data.providers.map((provider) => {
+            const stats = health.data?.find(row => row.name === provider.name)
+            return <AdminPanel key={provider.name} className="admin-provider">
             <div className="admin-provider-head"><span className={`admin-provider-dot ${provider.configured ? 'configured' : 'missing'}`} /><h2>{provider.name}</h2>
               <Badge tone={provider.configured ? 'green' : 'red'}>{provider.configured ? t('Configured') : t('Not configured')}</Badge></div>
             <p>{t('Streaming')}: {provider.streaming ? t('Yes') : t('No')} · {t('Embeddings')}: {provider.embeddings ? t('Yes') : t('No')}</p>
-          </AdminPanel>)}
+            {stats && <p>{t(stats.enabled ? stats.circuit : 'Disabled')} · {stats.meanMs == null ? '—' : `${number(Math.round(stats.meanMs))} ms`} · {number(stats.rateLimited)} {t('Rate limited')}</p>}
+          </AdminPanel>})}
           {usage.data.providers.length === 0 && <AdminPanel><p className="admin-muted">{t('No data yet')}</p></AdminPanel>}
         </div>
 

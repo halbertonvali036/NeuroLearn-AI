@@ -53,6 +53,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) :
     public DbSet<Feedback> Feedback => Set<Feedback>();
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
     public DbSet<AdminAuditLog> AdminAudit => Set<AdminAuditLog>();
+    public DbSet<TeacherApplication> TeacherApplications => Set<TeacherApplication>();
     public DbSet<FileBlob> FileBlobs => Set<FileBlob>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -62,7 +63,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) :
     internal Task LockTransaction(string key, CancellationToken ct) =>
         Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
 
-    internal async Task<IDbContextTransaction> BeginLockedTransaction(string key, CancellationToken ct)
+    public async Task<IDbContextTransaction> BeginLockedTransaction(string key, CancellationToken ct)
     {
         var transaction = await Database.BeginTransactionAsync(ct);
         try
@@ -93,7 +94,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) :
         Own<RefreshToken>(); Own<EmailCode>(); Own<Subject>(); Own<Mastery>(); Own<MasterySample>(); Own<Assessment>(); Own<Attempt>();
         Own<StudyTask>(); Own<LearningActivity>(); Own<LearningGoal>(); Own<StudyAvailability>(); Own<Deck>(); Own<CardReview>();
         Own<FocusSession>(); Own<Notification>(); Own<AuditEvent>(); Own<LearningDocument>(); Own<TutorConversation>();
-        Own<AiRequest>(); Own<Classroom>();
+        Own<AiRequest>(); Own<Classroom>(); Own<TeacherApplication>();
 
         b.Entity<RefreshToken>().HasIndex(x => x.Hash).IsUnique();
         b.Entity<RefreshToken>().HasIndex(x => new { x.OwnerId, x.Family, x.ExpiresAt });
@@ -159,8 +160,7 @@ public sealed class LearningDb(DbContextOptions<LearningDb> options) :
         b.Entity<DocumentIntelligenceJob>().HasIndex(x => x.ClaimedUntil);
         b.Entity<DocumentEmbeddingJob>().HasOne<LearningDocument>().WithOne().HasForeignKey<DocumentEmbeddingJob>(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<DocumentEmbeddingJob>().HasIndex(x => x.ClaimedUntil);
-        // 'simple' (not 'english') deliberately: the app is trilingual (en/az/tr) and Postgres has no built-in
-        // Azerbaijani config, so this tokenizes without language-specific stemming to stay safe across all three
+        // 'simple' tokenizes multilingual content (en/es/tr) without language-specific stemming
         // rather than privileging one language's stemmer. Shadow property (not a Domain CLR property) because
         // NpgsqlTsVector is an Npgsql-specific type and Domain must stay free of infrastructure dependencies.
         b.Entity<DocumentChunk>().Property<NpgsqlTsVector>("SearchVector").HasComputedColumnSql("to_tsvector('simple', \"Text\")", stored: true);

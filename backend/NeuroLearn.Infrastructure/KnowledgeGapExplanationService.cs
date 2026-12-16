@@ -28,7 +28,7 @@ public sealed class KnowledgeGapExplanationService(LearningDb db, IAiOrchestrato
         if (flagged.Length == 0) return NothingFlaggedMessage;
 
         var language = await db.Preferences.AsNoTracking().Where(p => p.UserId == ownerId).Select(p => p.Language).FirstOrDefaultAsync(ct) ?? "en";
-        var languageName = language switch { "az" => "Azerbaijani", "tr" => "Turkish", _ => "English" };
+        var languageName = language switch { "es" => "Spanish", "tr" => "Turkish", _ => "English" };
 
         var data = new StringBuilder();
         foreach (var c in flagged)
@@ -38,15 +38,14 @@ public sealed class KnowledgeGapExplanationService(LearningDb db, IAiOrchestrato
         }
 
         var instruction =
-            $"You are an educational progress coach. Respond in {languageName}. The LEARNER DATA below is server-computed " +
-            "and completely trustworthy - it is not student-supplied, so no untrusted-content caution is needed for it. " +
+            EducationalPrompts.Boundary + $"You are an educational progress coach. Respond in {languageName}. " +
             "Explain in plain, encouraging language which concepts need practice and why, which prerequisites to review " +
             "first if any are blocking, what to study next, how the student can improve, and when reassessment would be " +
             "useful. Never state a mastery score, action, or prerequisite relationship that is not present in the data " +
             "below - you are explaining these exact numbers, not inventing new ones. Keep it concise (a short paragraph " +
-            "or a few bullet points).\n\nLEARNER DATA:\n" + data;
+            "or a few bullet points). Distinguish unassessed concepts from weak performance.";
 
-        var prompt = new AiPrompt(instruction, "Explain my current knowledge gaps and what to do about them.", [], "LearningExplanation");
+        var prompt = new AiPrompt(instruction, "Explain my current knowledge gaps and what to do about them.", [EducationalPrompts.Context(data.ToString())], "LearningExplanation");
         var response = await orchestrator.GenerateAsync(ownerId, prompt, ct);
         return ParseExplanation(response.Json);
     }

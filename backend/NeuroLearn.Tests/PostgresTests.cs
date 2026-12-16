@@ -17,6 +17,29 @@ using Xunit;
 
 namespace NeuroLearn.Tests;
 
+internal static class TestDatabase
+{
+    // Parallel classes can otherwise discover the same pending migrations on a fresh database.
+    private static readonly SemaphoreSlim MigrationGate = new(1, 1);
+    private static readonly HashSet<string> Ready = new();
+
+    internal static async Task PrepareAsync(this LearningDb db)
+    {
+        var connection = db.Database.GetDbConnection();
+        if (!connection.Database.EndsWith("_test", StringComparison.Ordinal))
+            throw new InvalidOperationException("A dedicated _test database is required.");
+        var key = $"{connection.DataSource}/{connection.Database}";
+        await MigrationGate.WaitAsync();
+        try
+        {
+            if (Ready.Contains(key)) return;
+            await db.Database.MigrateAsync();
+            Ready.Add(key);
+        }
+        finally { MigrationGate.Release(); }
+    }
+}
+
 public sealed class PostgresFactAttribute : FactAttribute
 {
     public PostgresFactAttribute()
@@ -213,13 +236,13 @@ public sealed class PostgresTests
         await using var factory = await Factory();
         using var client = Client(factory);
         Authenticate(client, (await Register(client)).Body);
-        foreach (var language in new[] { "en", "az", "tr" })
+        foreach (var language in new[] { "en", "es", "tr" })
         {
             await Call(client, "PUT", "/preferences", new { language, theme = "dark", timeZone = "Asia/Baku" });
             var (state, _) = await Call(client, "GET", "/preferences");
             Assert.Equal(language, state.GetProperty("language").GetString());
         }
-        await AssertStatus(client.PutAsJsonAsync("/api/v1/preferences", new { language = "es" }), HttpStatusCode.BadRequest);
+        await AssertStatus(client.PutAsJsonAsync("/api/v1/preferences", new { language = "az" }), HttpStatusCode.BadRequest);
     }
 
     [PostgresFact]
@@ -446,12 +469,16 @@ public sealed class PostgresTests
         Authenticate(student, studentAccount);
         Authenticate(unrelated, (await Register(unrelated)).Body);
         await AssertStatus(student.GetAsync("/api/v1/teacher/classrooms"), HttpStatusCode.Forbidden);
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-            var user = await users.FindByIdAsync(teacherAccount.GetProperty("account").GetProperty("userId").GetGuid().ToString());
-            Assert.True((await users.AddToRoleAsync(user!, "Teacher")).Succeeded);
-        }
+        using var reviewer = Client(factory);
+        var reviewerRegistration = await Register(reviewer);
+        await GrantRole(factory, reviewerRegistration.Email, "SuperAdmin");
+        Authenticate(reviewer, await Login(reviewer, reviewerRegistration.Email));
+        Authenticate(teacher, teacherAccount);
+        var application = (await Call(teacher, "POST", "/teacher-applications", new {
+            fullName = "Example Teacher", institution = "Example School", subjectArea = "Programming",
+            motivation = "I teach programming through practical exercises and guided review."
+        })).Body.GetProperty("id").GetGuid();
+        await Call(reviewer, "POST", $"/admin/teacher-applications/{application}/approve", new { note = "approved" });
         Authenticate(teacher, (await Call(teacher, "POST", "/auth/login", new { email = teacherEmail, Password })).Body);
         var room = (await Call(teacher, "POST", "/teacher/classrooms", new { name = "Fictional classroom" })).Body.GetProperty("id").GetGuid();
         var subject = await Subject(teacher);
@@ -462,7 +489,14 @@ public sealed class PostgresTests
         { subjectId = subject, conceptId = concept, title = "Class test", mode = "diagnostic", difficulty = "standard", questionLimit = 1 })).Body.GetProperty("id").GetGuid();
         var assignment = (await Call(teacher, "POST", $"/teacher/classrooms/{room}/assignments",
             new { title = "Loops diagnostic", dueAt = DateTimeOffset.UtcNow.AddDays(2), assessmentId = exam })).Body.GetProperty("id").GetGuid();
-        await Call(teacher, "POST", $"/teacher/classrooms/{room}/memberships", new { studentId = studentAccount.GetProperty("account").GetProperty("userId").GetGuid() });
+        var studentId = studentAccount.GetProperty("account").GetProperty("userId").GetGuid();
+        await Call(teacher, "POST", $"/teacher/classrooms/{room}/memberships", new { studentId });
+        var pending = (await Call(teacher, "GET", $"/teacher/classrooms/{room}/roster")).Body[0];
+        Assert.Equal("", pending.GetProperty("name").GetString());
+        Assert.False(pending.TryGetProperty("email", out _));
+        await Call(teacher, "DELETE", $"/teacher/classrooms/{room}/memberships/{studentId}");
+        await AssertStatus(student.PutAsync($"/api/v1/classrooms/{room}/membership", null), HttpStatusCode.NotFound);
+        await Call(teacher, "POST", $"/teacher/classrooms/{room}/memberships", new { studentId });
         await AssertStatus(student.GetAsync($"/api/v1/classrooms/{room}/assignments"), HttpStatusCode.NotFound);
         await Call(student, "PUT", $"/classrooms/{room}/membership");
         await AssertStatus(unrelated.GetAsync($"/api/v1/classrooms/{room}/assignments"), HttpStatusCode.NotFound);
@@ -619,8 +653,10 @@ public sealed class PostgresTests
         using var deletion = await administrator.SendAsync(Message("DELETE", $"/admin/users/{studentId}"));
         Assert.Equal(HttpStatusCode.Forbidden, deletion.StatusCode);
 
-        // A SuperAdmin may grant Teacher (a non-admin role) and record an audit entry.
-        await Call(super, "PUT", $"/admin/users/{studentId}/roles", new { roles = new[] { "Student", "Teacher" } });
+        // Teacher approval cannot be bypassed by the general-purpose role editor.
+        await AssertStatus(super.SendAsync(Message("PUT", $"/admin/users/{studentId}/roles",
+            new { roles = new[] { "Student", "Teacher" } })), HttpStatusCode.Forbidden);
+        await Call(super, "PUT", $"/admin/users/{studentId}/roles", new { roles = new[] { "Student", "Administrator" } });
         var audit = await Call(super, "GET", "/admin/audit?action=user.rolesChanged&limit=20");
         Assert.True(audit.Body.GetProperty("total").GetInt32() >= 1);
 
@@ -801,6 +837,209 @@ public sealed class PostgresTests
         Assert.DoesNotContain("at NeuroLearn.", problemText); // no .NET stack frame text in any error payload
     }
 
+    [PostgresFact]
+    public async Task TeacherApplicationsRequireAdminApprovalAndGrantTeacherOnlyAfterApproval()
+    {
+        await using var factory = await Factory();
+        using var applicant = Client(factory);
+        using var admin = Client(factory);
+        using var super = Client(factory);
+        var applicantRegistration = await Register(applicant);
+        var applicantId = applicantRegistration.Body.GetProperty("account").GetProperty("userId").GetGuid();
+        Authenticate(applicant, applicantRegistration.Body);
+        var adminRegistration = await Register(admin);
+        await GrantRole(factory, adminRegistration.Email, "Administrator");
+        Authenticate(admin, await Login(admin, adminRegistration.Email));
+        var superRegistration = await Register(super);
+        await GrantRole(factory, superRegistration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, superRegistration.Email));
+
+        var initial = (await Call(applicant, "GET", "/teacher-application")).Body;
+        Assert.False(initial.GetProperty("isTeacher").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, initial.GetProperty("application").ValueKind);
+
+        await AssertStatus(applicant.PostAsJsonAsync("/api/v1/teacher-applications", new
+        {
+            fullName = "Fictional Applicant", institution = "Example Academy", subjectArea = "Mathematics", motivation = "short"
+        }), HttpStatusCode.BadRequest);
+
+        var submitted = (await Call(applicant, "POST", "/teacher-applications", new
+        {
+            fullName = "Fictional Applicant", institution = "Example Academy", subjectArea = "Mathematics",
+            motivation = "I want to help fictional learners practise algebra with adaptive review and feedback."
+        })).Body;
+        var applicationId = submitted.GetProperty("id").GetGuid();
+        Assert.Equal("Pending", submitted.GetProperty("status").GetString());
+
+        // Submitting never grants access: the applicant stays outside both admin and teacher endpoints.
+        await AssertStatus(applicant.GetAsync("/api/v1/admin/teacher-applications"), HttpStatusCode.Forbidden);
+        await AssertStatus(applicant.PostAsJsonAsync($"/api/v1/admin/teacher-applications/{applicationId}/approve", new { note = "self" }), HttpStatusCode.Forbidden);
+        await AssertStatus(applicant.GetAsync("/api/v1/teacher/classrooms"), HttpStatusCode.Forbidden);
+
+        await AssertStatus(admin.GetAsync("/api/v1/admin/teacher-applications"), HttpStatusCode.Forbidden);
+        await AssertStatus(admin.PostAsJsonAsync($"/api/v1/admin/teacher-applications/{applicationId}/approve", new { note = "denied" }), HttpStatusCode.Forbidden);
+        var queue = (await Call(super, "GET", "/admin/teacher-applications?status=Pending")).Body;
+        Assert.Contains(queue.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == applicationId);
+
+        var approved = (await Call(super, "POST", $"/admin/teacher-applications/{applicationId}/approve",
+            new { note = "Verified the fictional application." })).Body;
+        Assert.Equal("Approved", approved.GetProperty("status").GetString());
+        await AssertStatus(super.SendAsync(Message("POST", $"/admin/teacher-applications/{applicationId}/approve", new { note = "again" })),
+            HttpStatusCode.Conflict);
+
+        // Revoking sessions and rotating the security stamp invalidates the old access token; signing in again
+        // picks the newly granted Teacher role up.
+        await AssertStatus(applicant.GetAsync("/api/v1/teacher/classrooms"), HttpStatusCode.Unauthorized);
+        var refreshed = await Login(applicant, applicantRegistration.Email);
+        Assert.Contains(refreshed.GetProperty("account").GetProperty("roles").EnumerateArray(), role => role.GetString() == "Teacher");
+        Authenticate(applicant, refreshed);
+        var mine = (await Call(applicant, "GET", "/teacher-application")).Body;
+        Assert.True(mine.GetProperty("isTeacher").GetBoolean());
+        await Call(applicant, "POST", "/teacher/classrooms", new { name = "Fictional Teacher Room" });
+        var audit = (await Call(super, "GET", "/admin/audit?action=teacherApplication.approved&limit=20")).Body;
+        Assert.True(audit.GetProperty("total").GetInt32() >= 1);
+    }
+
+    [PostgresFact]
+    public async Task TeacherApplicationWithdrawIsOwnerScopedAndRejectedApplicationsCanBeResubmitted()
+    {
+        await using var factory = await Factory();
+        using var first = Client(factory);
+        using var second = Client(factory);
+        using var admin = Client(factory);
+        var firstRegistration = await Register(first);
+        var secondRegistration = await Register(second);
+        Authenticate(first, firstRegistration.Body);
+        Authenticate(second, secondRegistration.Body);
+        var adminRegistration = await Register(admin);
+        await GrantRole(factory, adminRegistration.Email, "SuperAdmin");
+        Authenticate(admin, await Login(admin, adminRegistration.Email));
+
+        object Application(string motivation) => new
+        {
+            fullName = "Fictional Applicant", institution = "Example Academy", subjectArea = "Physics", motivation
+        };
+        var firstApp = (await Call(first, "POST", "/teacher-applications",
+            Application("I would like to run a fictional physics classroom with practice assessments."))).Body.GetProperty("id").GetGuid();
+        await AssertStatus(second.DeleteAsync($"/api/v1/teacher-applications/{firstApp}"), HttpStatusCode.NotFound);
+        await AssertStatus(second.SendAsync(Message("POST", $"/admin/teacher-applications/{firstApp}/reject", new { note = "not yours" })),
+            HttpStatusCode.Forbidden);
+
+        var rejected = (await Call(admin, "POST", $"/admin/teacher-applications/{firstApp}/reject",
+            new { note = "Please add more detail." })).Body;
+        Assert.Equal("Rejected", rejected.GetProperty("status").GetString());
+        await AssertStatus(first.SendAsync(Message("DELETE", $"/teacher-applications/{firstApp}")), HttpStatusCode.Conflict);
+
+        var resubmitted = (await Call(first, "POST", "/teacher-applications",
+            Application("I have updated my fictional physics classroom plan with more detail for learners."))).Body;
+        Assert.NotEqual(firstApp, resubmitted.GetProperty("id").GetGuid());
+        Assert.Equal("Pending", resubmitted.GetProperty("status").GetString());
+        await Call(first, "DELETE", $"/teacher-applications/{resubmitted.GetProperty("id").GetGuid()}");
+        var latest = (await Call(first, "GET", "/teacher-application")).Body.GetProperty("application");
+        Assert.Equal("Withdrawn", latest.GetProperty("status").GetString());
+    }
+
+    [PostgresFact]
+    public async Task ProfilePicturesAreStoredValidatedServedOnlyToSignedInAccountsAndRemovable()
+    {
+        await using var factory = await Factory();
+        using var owner = Client(factory);
+        using var stranger = Client(factory);
+        using var anonymous = Client(factory);
+        var registration = await Register(owner);
+        var ownerId = registration.Body.GetProperty("account").GetProperty("userId").GetGuid();
+        Authenticate(owner, registration.Body);
+        Authenticate(stranger, (await Register(stranger)).Body);
+
+        // Content is validated, not the filename or declared type: SVG/HTML is rejected even named avatar.png.
+        await AssertStatus(owner.PutAsync("/api/v1/profile/avatar",
+            AvatarForm(Encoding.UTF8.GetBytes("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "avatar.png")), HttpStatusCode.BadRequest);
+        await AssertStatus(owner.PutAsync("/api/v1/profile/avatar",
+            AvatarForm(Encoding.UTF8.GetBytes("<html><body>not an image</body></html>"), "avatar.png")), HttpStatusCode.BadRequest);
+
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAaSURBVFhH7cEBAQAAAIIg/69uSEABAAAA7wYQIAABwWAsnwAAAABJRU5ErkJggg==");
+        await AssertStatus(owner.PutAsync("/api/v1/profile/avatar", AvatarForm(png[..33], "truncated.png")), HttpStatusCode.BadRequest);
+        var uploaded = await owner.PutAsync("/api/v1/profile/avatar", AvatarForm(png, "avatar.png"));
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        var uploadBody = await uploaded.Content.ReadFromJsonAsync<JsonElement>();
+        var version1 = uploadBody.GetProperty("avatarVersion").GetString();
+        Assert.True(uploadBody.GetProperty("hasAvatar").GetBoolean());
+        var profile = (await Call(owner, "GET", "/profile")).Body;
+        Assert.True(profile.GetProperty("hasAvatar").GetBoolean());
+        Assert.Equal(version1, profile.GetProperty("avatarVersion").GetString());
+
+        await AssertStatus(anonymous.GetAsync($"/api/v1/profile/avatar/{ownerId}"), HttpStatusCode.Unauthorized);
+        using (var fetched = await stranger.GetAsync($"/api/v1/profile/avatar/{ownerId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, fetched.StatusCode);
+            Assert.Equal("image/png", fetched.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(png, await fetched.Content.ReadAsByteArrayAsync());
+        }
+        await AssertStatus(stranger.GetAsync($"/api/v1/profile/avatar/{Guid.NewGuid()}"), HttpStatusCode.NotFound);
+
+        var second = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAcSURBVFhH7cEBAQAAAIIg/69uSEABAAAAAAB8GhkoAAFF1RG0AAAAAElFTkSuQmCC");
+        var replaced = await owner.PutAsync("/api/v1/profile/avatar", AvatarForm(second, "new.png"));
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        var version2 = (await replaced.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("avatarVersion").GetString();
+        Assert.NotEqual(version1, version2);
+        using (var fetched = await owner.GetAsync($"/api/v1/profile/avatar/{ownerId}"))
+            Assert.Equal(second, await fetched.Content.ReadAsByteArrayAsync());
+
+        using (var deleted = await owner.DeleteAsync("/api/v1/profile/avatar"))
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await AssertStatus(owner.GetAsync($"/api/v1/profile/avatar/{ownerId}"), HttpStatusCode.NotFound);
+        Assert.False((await Call(owner, "GET", "/profile")).Body.GetProperty("hasAvatar").GetBoolean());
+        using (var deletedAgain = await owner.DeleteAsync("/api/v1/profile/avatar"))
+            Assert.Equal(HttpStatusCode.NoContent, deletedAgain.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task PlanOverviewIsIllustrativeAndOnlySuperAdminCanAssignPro()
+    {
+        await using var factory = await Factory();
+        using var student = Client(factory);
+        using var admin = Client(factory);
+        using var super = Client(factory);
+        var registration = await Register(student);
+        var studentId = registration.Body.GetProperty("account").GetProperty("userId").GetGuid();
+        Authenticate(student, registration.Body);
+        var adminRegistration = await Register(admin);
+        await GrantRole(factory, adminRegistration.Email, "Administrator");
+        Authenticate(admin, await Login(admin, adminRegistration.Email));
+        var superRegistration = await Register(super);
+        await GrantRole(factory, superRegistration.Email, "SuperAdmin");
+        Authenticate(super, await Login(super, superRegistration.Email));
+
+        var initial = (await Call(student, "GET", "/account/plan")).Body;
+        Assert.Equal("free", initial.GetProperty("currentPlan").GetString());
+        Assert.False(initial.GetProperty("paymentsEnabled").GetBoolean());
+        Assert.False(initial.GetProperty("proAvailable").GetBoolean());
+        var tiers = initial.GetProperty("tiers").EnumerateArray().ToArray();
+        Assert.Equal(2, tiers.Length);
+        var proTier = tiers.Single(tier => tier.GetProperty("key").GetString() == "pro");
+        Assert.Equal("Pro", proTier.GetProperty("name").GetString());
+        Assert.Equal("$4.99", proTier.GetProperty("priceLabel").GetString());
+        Assert.False(proTier.GetProperty("purchaseAvailable").GetBoolean());
+        Assert.False(proTier.GetProperty("current").GetBoolean());
+        Assert.True(tiers.Single(tier => tier.GetProperty("key").GetString() == "free").GetProperty("current").GetBoolean());
+        Assert.True(initial.GetProperty("dailyAiLimit").GetInt32() > 0);
+
+        // Neither the learner nor a regular Administrator can assign a plan; only SuperAdmin can.
+        await AssertStatus(student.PostAsJsonAsync($"/api/v1/admin/users/{studentId}/plan", new { plan = "pro" }), HttpStatusCode.Forbidden);
+        await AssertStatus(admin.PostAsJsonAsync($"/api/v1/admin/users/{studentId}/plan", new { plan = "pro" }), HttpStatusCode.Forbidden);
+        var changed = (await Call(super, "POST", $"/admin/users/{studentId}/plan", new { plan = "pro" })).Body;
+        Assert.Equal("pro", changed.GetProperty("plan").GetString());
+        var upgraded = (await Call(student, "GET", "/account/plan")).Body;
+        Assert.Equal("pro", upgraded.GetProperty("currentPlan").GetString());
+        Assert.True(upgraded.GetProperty("tiers").EnumerateArray().Single(tier => tier.GetProperty("key").GetString() == "pro").GetProperty("current").GetBoolean());
+        Assert.Equal("pro", (await Call(student, "GET", "/profile")).Body.GetProperty("plan").GetString());
+        var adminDetail = (await Call(super, "GET", $"/admin/users/{studentId}")).Body;
+        Assert.Equal("pro", adminDetail.GetProperty("user").GetProperty("plan").GetString());
+        var audit = (await Call(super, "GET", "/admin/audit?action=user.planChanged&limit=20")).Body;
+        Assert.True(audit.GetProperty("total").GetInt32() >= 1);
+        await Call(super, "POST", $"/admin/users/{studentId}/plan", new { plan = "free" });
+    }
+
     private static MultipartFormDataContent Upload(Guid subject, string name, byte[] bytes)
     {
         var form = new MultipartFormDataContent();
@@ -832,6 +1071,15 @@ public sealed class PostgresTests
         return Encoding.ASCII.GetBytes(output.ToString());
     }
 
+    private static MultipartFormDataContent AvatarForm(byte[] bytes, string fileName)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(file, "file", fileName);
+        return form;
+    }
+
     private static async Task<WebApplicationFactory<Program>> Factory()
     {
         var connection = Environment.GetEnvironmentVariable("NEUROLEARN_TEST_POSTGRES")!;
@@ -842,7 +1090,7 @@ public sealed class PostgresTests
         Environment.SetEnvironmentVariable("Files__Root", Files);
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Testing"));
         await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<LearningDb>().PrepareAsync();
         return factory;
     }
 
@@ -883,7 +1131,7 @@ public sealed class PostgresTests
             builder.ConfigureServices(services => services.AddScoped<IAiOrchestrator>(_ => orchestrator));
         });
         await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<LearningDb>().PrepareAsync();
         return factory;
     }
 

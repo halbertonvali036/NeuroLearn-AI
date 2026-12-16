@@ -4,7 +4,7 @@ using NeuroLearn.Application;
 namespace NeuroLearn.Infrastructure;
 
 /// <summary>
-/// Localized (English, Azerbaijani, Turkish) transactional email templates that mirror the product's premium
+/// Localized (English, Spanish, Turkish) transactional email templates that mirror the product's premium
 /// purple identity. Everything is inline-styled and image-free so it renders consistently in Gmail, Outlook and
 /// mobile clients without loading remote resources (which many clients block).
 /// </summary>
@@ -31,20 +31,20 @@ public static class AuthEmailTemplates
             "After the reset, every existing session is signed out.",
             "If you didn't request a reset, you can safely ignore this email.",
             "You received this email because this address was used for a NeuroLearn AI account."),
-        ["az"] = new(
-            "NeuroLearn təsdiq kodunuz",
-            "E-poçt ünvanınızı təsdiqləyin",
-            "NeuroLearn AI hesabınızı tamamlamaq üçün bu altırəqəmli kodu daxil edin.",
-            "Bu kodun etibarlılıq müddəti {0} dəqiqədir. Yeni kod istəmisinizsə, ən son göndərilən kodu istifadə edin.",
-            "Bu tələbi siz göndərməmisinizsə, bu e-poçtu nəzərə almaya bilərsiniz.",
-            "NeuroLearn şifrənizi sıfırlayın",
-            "Şifrənizi sıfırlayın",
-            "NeuroLearn AI hesabınızın şifrəsini sıfırlamaq üçün sorğu aldıq.",
-            "Yeni şifrə seçin",
-            "Bu keçid 30 dəqiqə etibarlıdır və yalnız bir dəfə istifadə oluna bilər.",
-            "Sıfırlamadan sonra bütün mövcud sessiyalar bağlanır.",
-            "Sıfırlama tələb etməmisinizsə, bu e-poçtu nəzərə almaya bilərsiniz.",
-            "Bu e-poçt həmin ünvandan NeuroLearn AI hesabı üçün istifadə edildiyi üçün göndərilib."),
+        ["es"] = new(
+            "Tu código de verificación de NeuroLearn",
+            "Verifica tu correo electrónico",
+            "Usa este código de seis dígitos para terminar de crear tu cuenta de NeuroLearn AI.",
+            "Este código caduca en {0} min. Si solicitaste un código nuevo, usa el más reciente.",
+            "Si no lo solicitaste, puedes ignorar este correo.",
+            "Restablece tu contraseña de NeuroLearn",
+            "Restablece tu contraseña",
+            "Recibimos una solicitud para restablecer la contraseña de tu cuenta de NeuroLearn AI.",
+            "Elige una nueva contraseña",
+            "Este enlace caduca en 30 minutos y solo puede usarse una vez.",
+            "Después del restablecimiento, se cerrarán todas las sesiones activas.",
+            "Si no solicitaste el restablecimiento, puedes ignorar este correo.",
+            "Recibiste este correo porque esta dirección se usó para una cuenta de NeuroLearn AI."),
         ["tr"] = new(
             "NeuroLearn doğrulama kodunuz",
             "E-posta adresinizi doğrulayın",
@@ -64,7 +64,7 @@ public static class AuthEmailTemplates
     private static string Language(string? requested)
     {
         var locale = requested?.ToLowerInvariant();
-        return locale is "az" or "tr" ? locale : "en";
+        return locale is "es" or "tr" ? locale : "en";
     }
 
     public static EmailMessage Verification(string email, string code, string? language, int lifetimeMinutes)

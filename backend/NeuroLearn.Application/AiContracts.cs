@@ -15,10 +15,17 @@ public sealed class AiProviderOptions
     /// <summary>Fallback provider name (e.g. "openrouter"), tried when the primary provider fails or isn't configured.</summary>
     public string? FallbackProvider { get; set; }
     public string? FallbackModel { get; set; }
+    /// <summary>Gemini is off by default: the configured free-tier key has no funded quota, so it is only registered
+    /// as an eligible provider when an operator explicitly opts in (AI__EnableGemini=true).</summary>
+    public bool EnableGemini { get; set; }
     /// <summary>Embedding model name for providers that support embeddings (currently only Gemini).</summary>
     public string? EmbeddingModel { get; set; }
     /// <summary>Per-user daily cap on logical AI requests, independent of any provider-side rate limit.</summary>
     public int DailyRequestLimitPerUser { get; set; } = 200;
+    /// <summary>Shared UTC-day budget across all users, including in-flight requests.</summary>
+    public int DailyRequestLimitGlobal { get; set; } = 1000;
+    public int CircuitBreakerFailureThreshold { get; set; } = 3;
+    public int CircuitBreakerCooldownSeconds { get; set; } = 60;
 }
 public record AiSource(Guid Id, string Text);
 public record AiPrompt(string Instruction, string UserText, IReadOnlyList<AiSource> UntrustedSources, string SchemaName);

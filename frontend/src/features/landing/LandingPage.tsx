@@ -56,7 +56,7 @@ const faqItems = [
   { q: 'Do I need an account to try it?', a: backendMode ? 'Yes, in real mode a private workspace account keeps your progress, documents and conversations yours.' : 'No. This build runs an interactive demo with fictional sample data and no account required - look for the sign-in option to switch to a private workspace.' },
   { q: 'What happens if an AI provider isn’t configured?', a: 'AI-dependent features (the Tutor, quiz/flashcard generation) say so explicitly and fail clearly - the app never substitutes a canned or fabricated reply.' },
   { q: 'Can the AI tutor cite things that weren’t actually in my material?', a: 'No. Citations are checked against the sources actually retrieved for that reply before being shown - an unverifiable citation is dropped rather than displayed.' },
-  { q: 'What languages are supported?', a: 'English, Azerbaijani and Turkish across the core interface - navigation, dashboards, settings and account screens - with accessibility preferences that apply everywhere.' },
+  { q: 'What languages are supported?', a: 'English, Spanish and Turkish across the core interface - navigation, dashboards, settings and account screens - with accessibility preferences that apply everywhere.' },
 ]
 
 function useReveal<T extends HTMLElement>() {
@@ -187,7 +187,7 @@ export default function LandingPage() {
         <div className="np-pillars">
           <div><Shield size={20} /><h3>{t('Deterministic at the core')}</h3><p>{t('Scoring, mastery and schedules are computed by the app - AI explains and suggests, it never decides your grade.')}</p></div>
           <div><Network size={20} /><h3>{t('Explainable')}</h3><p>{t('Every hint and citation is checked against material actually retrieved for you, not invented.')}</p></div>
-          <div><Languages size={20} /><h3>{t('Built for your workspace')}</h3><p>{t('English, Azerbaijani and Turkish, with accessibility preferences that apply across every page.')}</p></div>
+          <div><Languages size={20} /><h3>{t('Built for your workspace')}</h3><p>{t('English, Spanish and Turkish, with accessibility preferences that apply across every page.')}</p></div>
         </div>
       </Reveal>
 

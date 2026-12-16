@@ -13,6 +13,7 @@ public sealed record AdminAnnouncementInput([Required, StringLength(120, Minimum
     [Required, StringLength(6000, MinimumLength = 3)] string Body, AnnouncementAudience Audience);
 public sealed record AdminFeedbackInput(FeedbackStatus Status, [StringLength(1000)] string? AdminNote);
 public sealed record AdminSettingsUpdate([Required] Dictionary<string, string> Values);
+public sealed record AdminPlanUpdate(PlanTier Plan);
 public sealed record StudentFeedbackInput(FeedbackCategory Category, [Required, StringLength(140, MinimumLength = 3)] string Subject,
     [Required, StringLength(4000, MinimumLength = 3)] string Message, [Range(1, 5)] int? Rating);
 
@@ -50,6 +51,17 @@ public static class AdminRoutes
 
         group.MapGet("/roles", (AdminService admin, CancellationToken ct) => admin.RolesAsync(ct));
         group.MapGet("/teachers", (AdminService admin, CancellationToken ct) => admin.TeachersAsync(ct));
+        group.MapGet("/teacher-applications", async (string? status, TeacherApplications applications, CancellationToken ct) =>
+            new { items = await applications.ListAsync(status, ct) }).RequireAuthorization("superAdmin");
+        group.MapPost("/teacher-applications/{id:guid}/approve", (Guid id, AdminTeacherDecisionInput input, HttpContext http,
+            TeacherApplications applications, CancellationToken ct) => applications.ApproveAsync(Actor(http), id, input.Note, ct)).RequireAuthorization("superAdmin");
+        group.MapPost("/teacher-applications/{id:guid}/reject", (Guid id, AdminTeacherDecisionInput input, HttpContext http,
+            TeacherApplications applications, CancellationToken ct) => applications.RejectAsync(Actor(http), id, input.Note, ct)).RequireAuthorization("superAdmin");
+        group.MapPost("/users/{id:guid}/plan", async (Guid id, AdminPlanUpdate input, HttpContext http, PlanService plans, CancellationToken ct) =>
+        {
+            var plan = await plans.SetPlanAsync(Actor(http), id, input.Plan, ct);
+            return new { plan = plan == PlanTier.Pro ? "pro" : "free" };
+        });
         group.MapGet("/ai/usage", (int? days, AdminService admin, CancellationToken ct) => admin.AiUsageAsync(days ?? 30, ct));
         group.MapGet("/documents", (AdminService admin, CancellationToken ct) => admin.DocumentsAsync(ct));
         group.MapGet("/health", (AdminService admin, CancellationToken ct) => admin.HealthAsync(ct));

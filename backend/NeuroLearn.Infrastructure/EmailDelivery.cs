@@ -312,7 +312,7 @@ public sealed class EmailDelivery(
 }
 
 /// <summary>Builds the RFC 5322 multipart/alternative message Gmail's <c>messages.send</c> expects. Bodies are
-/// UTF-8 and base64 encoded, so Azerbaijani and Turkish copy is preserved without quoted-printable ambiguity.</summary>
+/// UTF-8 and base64 encoded, so Spanish and Turkish copy is preserved without quoted-printable ambiguity.</summary>
 internal static class GmailMime
 {
     public static string Build(EmailMessage message, string fromAddress, string? fromName, DateTimeOffset now)

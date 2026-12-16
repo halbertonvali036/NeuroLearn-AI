@@ -36,7 +36,7 @@ public sealed class AuthenticationTests
 
     [Theory]
     [InlineData("en", "Your NeuroLearn verification code", "Reset your NeuroLearn password")]
-    [InlineData("az", "NeuroLearn təsdiq kodunuz", "NeuroLearn şifrənizi sıfırlayın")]
+    [InlineData("es", "Tu código de verificación de NeuroLearn", "Restablece tu contraseña de NeuroLearn")]
     [InlineData("tr", "NeuroLearn doğrulama kodunuz", "NeuroLearn şifrenizi sıfırlayın")]
     public void AuthEmailsMatchTheRecipientsLanguage(string language, string verificationSubject, string resetSubject)
     {
@@ -58,7 +58,7 @@ public sealed class AuthenticationTests
     public async Task ResendPostsBrandedHtmlAndTextAndReportsRejectedSends(HttpStatusCode status)
     {
         var key = "re_" + Guid.NewGuid().ToString("N");
-        var message = AuthEmailTemplates.Verification("student@example.test", "001234", "az", lifetimeMinutes: 10);
+        var message = AuthEmailTemplates.Verification("student@example.test", "001234", "es", lifetimeMinutes: 10);
         using var handler = new ResendHandler(async (request, ct) =>
         {
             Assert.Equal(HttpMethod.Post, request.Method);
@@ -590,7 +590,7 @@ public sealed class AuthenticationTests
             });
         });
         await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<LearningDb>().PrepareAsync();
         return factory;
     }
 

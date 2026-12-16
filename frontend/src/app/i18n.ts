@@ -5,7 +5,7 @@ const translations: BackendModule = {
   type: 'backend',
   init() {},
   read(language, _namespace, callback) {
-    if (language !== 'az' && language !== 'tr') {
+    if (language !== 'es' && language !== 'tr') {
       callback(null, {})
       return
     }
@@ -17,7 +17,7 @@ const translations: BackendModule = {
 }
 
 void i18n.use(initReactI18next).use(translations).init({
-  lng: 'en', fallbackLng: 'en', supportedLngs: ['en', 'az', 'tr'], load: 'languageOnly',
+  lng: 'en', fallbackLng: 'en', supportedLngs: ['en', 'es', 'tr'], load: 'languageOnly',
   keySeparator: false, nsSeparator: false, partialBundledLanguages: true,
   resources: { en: { translation: {} } },
   interpolation: { escapeValue: false },

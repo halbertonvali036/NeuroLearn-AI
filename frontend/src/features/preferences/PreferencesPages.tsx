@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Accessibility as AccessibilityIcon, Bell, Contrast, Eye, Gauge, Info, KeyRound, Languages as LanguagesIcon,
-  Lock, LogOut, Mail, Palette, RotateCcw, Save, Send, ShieldCheck, Target, User, Volume2,
+  Accessibility as AccessibilityIcon, Bell, Camera, Contrast, CreditCard, Eye, Gauge, Info, KeyRound, Languages as LanguagesIcon,
+  Lock, LogOut, Mail, Palette, RotateCcw, Save, Send, ShieldCheck, Target, Trash2, User, Volume2,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { languages, usePreferences } from '../../app/preferences'
 import { notifyApiError, useAccount, useApp, useWorkspace } from '../../app/store'
+import { ProfileAvatar } from '../../components/Avatar'
 import { Button, Modal, PageHeading, Panel, Pill } from '../../components/ui'
+import { PlanPanel } from './PlanPanel'
 import { displayDay } from '../../domain/learning'
 import type { Language, Preferences } from '../../domain/models'
 import { isTeacher } from '../../services/roles'
@@ -76,6 +78,7 @@ export function AccessibilityPage() {
 
 const sections = [
   { id: 'account', label: 'Account and Profile', icon: User },
+  { id: 'plan', label: 'Plan and usage', icon: CreditCard },
   { id: 'security', label: 'Security', icon: ShieldCheck },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'language', label: 'Language and Region', icon: LanguagesIcon },
@@ -109,19 +112,39 @@ function ChangePasswordForm() {
 }
 
 function SessionsPanel() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { notify } = useApp()
   const queryClient = useQueryClient()
-  const sessions = useQuery({ queryKey: ['sessions'], queryFn: http.sessionCount })
+  const account = useAccount()
+  const queryKey = ['profile-sessions', account?.userId]
+  const sessions = useQuery({ queryKey, queryFn: http.profileSessions, staleTime: 0, refetchOnWindowFocus: true })
+  const formatter = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' })
   const revoke = useMutation({
-    mutationFn: http.revokeOtherSessions,
-    onSuccess: (data) => { queryClient.setQueryData(['sessions'], data); notify(t('Signed out of other sessions.')) },
+    mutationFn: async (id?: string) => {
+      if (id) await http.revokeSession(id)
+      else await http.revokeOtherSessions()
+    },
+    onSuccess: async (_, id) => {
+      await queryClient.invalidateQueries({ queryKey })
+      notify(id ? t('Session ended.') : t('Signed out of other sessions.'))
+    },
     onError: notifyApiError,
   })
   return <div className="form-stack">
-    <p><strong>{sessions.data?.activeCount ?? '—'}</strong> {t('Active sessions')}</p>
-    <p className="muted">{t('This signs you out everywhere except this device.')}</p>
-    <Button onClick={() => revoke.mutate()} disabled={revoke.isPending || (sessions.data?.activeCount ?? 0) <= 1}><LogOut size={16} /> {t('Sign out of other sessions')}</Button>
+    <div className="between"><strong>{t('Active sessions')} · {sessions.data?.length ?? '—'}</strong>
+      <Button size="small" onClick={() => void sessions.refetch()} disabled={sessions.isFetching || revoke.isPending}>{t('Refresh')}</Button>
+    </div>
+    {sessions.isError && <p role="alert">{t('Could not load sessions.')}</p>}
+    {sessions.data?.map((session) => <div key={session.id}>
+      <div className="between">
+        <strong>{session.current ? t('Current session') : t('Other session')}</strong>
+        {!session.current && <Button size="small" onClick={() => revoke.mutate(session.id)} disabled={revoke.isPending}>{t('End session')}</Button>}
+      </div>
+      <p className="muted">{t('Signed in')} · {formatter.format(new Date(session.startedAt))}</p>
+      {session.lastIssuedAt !== session.startedAt && <p className="muted">{t('Last refreshed')} · {formatter.format(new Date(session.lastIssuedAt))}</p>}
+      <p className="muted">{t('Expires')} · {formatter.format(new Date(session.expiresAt))}</p>
+    </div>)}
+    <Button onClick={() => revoke.mutate(undefined)} disabled={revoke.isPending || !sessions.data?.some((session) => !session.current)}><LogOut size={16} /> {t('Sign out of other sessions')}</Button>
   </div>
 }
 
@@ -156,6 +179,42 @@ function FeedbackForm() {
   </form>
 }
 
+function AvatarControls() {
+  const { t } = useTranslation()
+  const { notify } = useApp()
+  const workspace = useWorkspace()
+  const input = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
+  const upload = useMutation({
+    mutationFn: (file: File) => http.uploadAvatar(file),
+    onSuccess: async () => { setError(''); await useApp.getState().refresh(); notify(t('Profile picture updated.')) },
+    onError: (failure) => setError(failure instanceof Error ? failure.message : t('The upload could not be completed.')),
+  })
+  const remove = useMutation({
+    mutationFn: http.deleteAvatar,
+    onSuccess: async () => { setError(''); await useApp.getState().refresh(); notify(t('Profile picture removed.')) },
+    onError: (failure) => setError(failure instanceof Error ? failure.message : t('The request could not be completed.')),
+  })
+  const busy = upload.isPending || remove.isPending
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setError('')
+    if (file.size > 2 * 1024 * 1024) { setError(t('Profile pictures must be 2 MB or smaller.')); return }
+    upload.mutate(file)
+  }
+  return <div className="avatar-editor">
+    <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={choose} aria-label={t('Choose a profile picture')} />
+    <div className="actions">
+      <Button size="small" onClick={() => input.current?.click()} disabled={busy}><Camera size={15} />{upload.isPending ? t('Uploading…') : t('Upload picture')}</Button>
+      {workspace.profile?.hasAvatar && <Button size="small" variant="ghost" onClick={() => remove.mutate()} disabled={busy}><Trash2 size={15} />{t('Remove picture')}</Button>}
+    </div>
+    <p className="muted">{t('PNG, JPEG or WebP, up to 2 MB and between 16 and 4096 pixels per side. Other signed-in users can see your picture.')}</p>
+    {error && <p className="admin-notice admin-notice-error" role="alert">{error}</p>}
+  </div>
+}
+
 export function SettingsPage() {
   const { t } = useTranslation()
   const { preferences, set } = usePreferences()
@@ -172,8 +231,11 @@ export function SettingsPage() {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const name = String(form.get('name')).trim()
-    if (!name) return
-    const profile = { name, goal: String(form.get('goal')).trim() }
+    if (name.length < 2) { notify(t('Enter at least two characters for your name.'), 'error'); return }
+    const profile = {
+      name, goal: String(form.get('goal')).trim(), biography: String(form.get('biography')).trim(),
+      educationLevel: String(form.get('educationLevel')).trim(),
+    }
     if (backendMode) {
       try { await http.profile(profile); await useApp.getState().refresh() }
       catch (error) { notifyApiError(error); return }
@@ -192,16 +254,22 @@ export function SettingsPage() {
       <div className="stack settings-content">
 
         <section id="account" className="settings-section"><Panel title={t('Account and Profile')} subtitle={backendMode ? t('Only you can access your learner profile.') : t('Use a fictional name. No account or credentials are created.')}>
-          <div className="settings-identity"><span className="avatar settings-avatar">{initials || <User size={16} />}</span>
+          <div className="settings-identity"><ProfileAvatar className="settings-avatar" userId={account?.userId} name={profile} hasAvatar={workspace.profile?.hasAvatar} version={workspace.profile?.avatarVersion} fallback={initials || <User size={16} />} />
             <div><strong>{profile}</strong><Pill>{role}</Pill></div></div>
+          {backendMode && <AvatarControls />}
           <form key={workspace.profile?.name ?? 'default'} className="form-stack" onSubmit={save}>
-            <label>{t('Name')}<input name="name" required maxLength={40} defaultValue={workspace.profile?.name ?? 'Alex Morgan'} /></label>
+            <label>{t('Name')}<input name="name" required minLength={2} maxLength={40} defaultValue={workspace.profile?.name ?? (backendMode ? '' : 'Alex Morgan')} /></label>
+            <label>{t('Biography')}<textarea name="biography" rows={3} maxLength={500} defaultValue={workspace.profile?.biography ?? ''} /></label>
+            <label>{t('Education level')}<input name="educationLevel" list="education-levels" maxLength={80} defaultValue={workspace.profile?.educationLevel ?? ''} /></label>
+            <datalist id="education-levels">{['Primary school', 'Middle school', 'High school', 'Vocational training', 'Undergraduate', 'Postgraduate', 'Independent learner'].map((level) => <option key={level} value={t(level)} />)}</datalist>
             <label>{t('Study goal')}<input name="goal" maxLength={120} defaultValue={workspace.profile?.goal ?? ''} /></label>
             {workspace.profile?.email && <label>{t('Email address')}<input value={workspace.profile.email} disabled /></label>}
             {workspace.profile?.createdAt && <p className="muted"><Mail size={13} /> {t('Member since')} {displayDay(workspace.profile.createdAt, { year: 'numeric', month: 'long', day: 'numeric' })}</p>}
             <Button variant="primary" type="submit"><Save size={16} /> {t('Save profile')}</Button>
           </form>
         </Panel></section>
+
+        <section id="plan" className="settings-section"><PlanPanel /></section>
 
         <section id="security" className="settings-section"><Panel title={t('Security')}>
           {backendMode ? <div className="stack">

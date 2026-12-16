@@ -59,7 +59,7 @@ public sealed class TutorServiceTests
         if (!(new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test", StringComparison.Ordinal) ?? false))
             throw new InvalidOperationException("Refusing integration writes to a database not ending in _test.");
         var db = new LearningDb(new DbContextOptionsBuilder<LearningDb>().UseNpgsql(connection).Options);
-        await db.Database.MigrateAsync();
+        await db.PrepareAsync();
         var owner = Guid.NewGuid();
         db.Users.Add(new User
         {
@@ -234,7 +234,8 @@ public sealed class TutorServiceTests
         {
             OnGenerate = _ => new AiResponse($$"""
                 {"reply":"ok","citations":[
-                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"real"},
+                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"rate of change"},
+                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"fabricated"},
                     {"documentId":"{{document.Id}}","chunkId":"00000000-0000-0000-0000-000000000000","quote":"fabricated"}
                 ],"followUps":[]}
                 """, 10, 5),
@@ -327,7 +328,7 @@ public sealed class TutorServiceTests
             StreamChunks = [new AiStreamChunk("A derivative is a rate of change.", true, 5, 5)],
             OnGenerate = _ => new AiResponse($$"""
                 {"reply":"A derivative is a rate of change.","citations":[
-                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"real"},
+                    {"documentId":"{{document.Id}}","chunkId":"{{chunk.Id}}","quote":"rate of change"},
                     {"documentId":"{{document.Id}}","chunkId":"00000000-0000-0000-0000-000000000000","quote":"fabricated"}
                 ],"followUps":["Want an example?"]}
                 """, 10, 5),

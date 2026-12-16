@@ -44,7 +44,7 @@ public sealed class HybridDocumentContextProviderTests
     private static async Task<LearningDb> NewDb()
     {
         var db = new LearningDb(new DbContextOptionsBuilder<LearningDb>().UseNpgsql(Connection()).Options);
-        await db.Database.MigrateAsync();
+        await db.PrepareAsync();
         return db;
     }
 

@@ -239,9 +239,13 @@ public sealed class Sessions(LearningDb db, UserManager<User> users, SignInManag
         return session;
     }
 
-    public async Task<AccountDto> Account(User user, CancellationToken ct) =>
-        new(user.Id, await db.Profiles.AsNoTracking().Where(p => p.UserId == user.Id).Select(p => p.Name).SingleAsync(ct),
-            (await users.GetRolesAsync(user)).Order().ToArray());
+    public async Task<AccountDto> Account(User user, CancellationToken ct)
+    {
+        var profile = await db.Profiles.AsNoTracking().Where(p => p.UserId == user.Id)
+            .Select(p => new { p.Name, p.AvatarKey, p.Plan }).SingleAsync(ct);
+        return new(user.Id, profile.Name, (await users.GetRolesAsync(user)).Order().ToArray(),
+            profile.AvatarKey.HasValue, profile.AvatarKey?.ToString("N"), profile.Plan == PlanTier.Pro ? "pro" : "free");
+    }
 
     /// <summary>Active, non-revoked, non-expired refresh-token families for this account. Device/browser detail
     /// isn't tracked on RefreshToken today, so this is a count, not a per-device list.</summary>

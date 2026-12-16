@@ -4,9 +4,10 @@ import type { Workspace } from '../domain/models'
 import { workspaceRepository } from '../services/mock'
 import { backendMode, currentAccount, http, HttpProblem } from '../services/http'
 import { queryClient } from './query'
+import { withLanguageFallback } from './languages'
 
 type Notice = { message: string; kind: 'success' | 'error'; id: number }
-export type SessionAccount = { userId: string; displayName: string; roles: string[] }
+export type SessionAccount = { userId: string; displayName: string; roles: string[]; hasAvatar?: boolean; avatarVersion?: string | null; plan?: 'free' | 'pro' }
 interface AppStore {
   workspace: Workspace
   account?: SessionAccount
@@ -35,12 +36,12 @@ let latestLoad = 0
 export const getSessionRevision = () => sessionRevision
 
 export const useApp = create<AppStore>((set, get) => ({
-  workspace: backendMode ? emptyWorkspace : workspaceRepository.read(),
+  workspace: backendMode ? emptyWorkspace : withLanguageFallback(workspaceRepository.read()),
   session: backendMode ? 'loading' : 'signedIn',
   async refresh() {
     const revision = sessionRevision
     const request = ++latestLoad
-    const workspace = await http.workspace()
+    const workspace = withLanguageFallback(await http.workspace())
     if (revision === sessionRevision && request === latestLoad) set({ workspace, account: currentAccount(), session: 'signedIn', sessionError: undefined })
   },
   async restore() {

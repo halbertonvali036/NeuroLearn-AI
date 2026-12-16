@@ -15,7 +15,7 @@ using NeuroLearn.Domain;
 using NeuroLearn.Infrastructure;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--migrate" or "--seed-development" or "--grant-teacher" or "--provision-superadmin" or "--set-admin-password")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--migrate" or "--seed-development" or "--provision-superadmin" or "--set-admin-password" or "--seed-demo")).ToArray());
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var connection = builder.Configuration.GetConnectionString("Main");
@@ -77,13 +77,20 @@ builder.Services.AddOptions<AiProviderOptions>().BindConfiguration("AI")
     .Validate(options => options.TimeoutSeconds is >= 5 and <= 120 && options.MaxRetries is >= 0 and <= 3,
         "AI timeout and retries must be bounded.")
     .Validate(options => options.DailyRequestLimitPerUser is >= 0 and <= 10_000, "AI daily request limit must be bounded.")
+    .Validate(options => options.DailyRequestLimitGlobal is >= 1 and <= 100_000, "Global AI limit must be bounded.")
     .ValidateOnStart();
 builder.Services.AddSingleton<IAiJsonSchemaRegistry, AiJsonSchemaRegistry>();
-builder.Services.AddHttpClient<GeminiProvider>(client => client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/"));
+builder.Services.AddHttpClient<GroqProvider>(client => client.BaseAddress = new Uri("https://api.groq.com/openai/v1/"));
 builder.Services.AddHttpClient<OpenRouterProvider>(client => client.BaseAddress = new Uri("https://openrouter.ai/api/v1/"));
-builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<GeminiProvider>());
+builder.Services.AddHttpClient<GeminiProvider>(client => client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/"));
+builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<GroqProvider>());
 builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<OpenRouterProvider>());
+builder.Services.AddScoped<IAiProvider>(s => s.GetRequiredService<GeminiProvider>());
+builder.Services.AddSingleton<AiCircuitBreaker>();
 builder.Services.AddScoped<IAiOrchestrator, AiOrchestrator>();
+builder.Services.AddScoped<ProfileAvatars>();
+builder.Services.AddScoped<PlanService>();
+builder.Services.AddScoped<TeacherApplications>();
 builder.Services.AddScoped<IDocumentContextProvider, HybridDocumentContextProvider>();
 builder.Services.AddScoped<ITutorService, TutorService>();
 builder.Services.AddScoped<IPrivateFiles, DatabasePrivateFiles>();
@@ -123,6 +130,7 @@ builder.Services.AddScoped<Classrooms>();
 builder.Services.AddScoped<PlatformSettings>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<DevelopmentSeed>();
+builder.Services.AddScoped<DemoSeed>();
 builder.Services.AddExceptionHandler<ApiErrors>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
@@ -187,6 +195,8 @@ builder.Services.AddRateLimiter(options =>
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("verification", http => RateLimitPartition.GetFixedWindowLimiter(AuthClientIp(http),
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("invitations", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
+        _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("uploads", http => RateLimitPartition.GetFixedWindowLimiter(http.User.FindFirstValue("sub") ?? "unknown",
         _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     // AI generation calls (quiz/flashcard generation, concept confirmation) are far more expensive than an
@@ -201,11 +211,7 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 if (args.Contains("--migrate"))
 {
-    // Operator-only schema apply, run via `railway ssh -s <service> -- dotnet NeuroLearn.API.dll --migrate` so it
-    // executes inside the already-deployed container, using the connection string Railway already injected -
-    // never a connection opened from outside the private network. EF's own Migrate() is idempotent (each
-    // migration is wrapped in a has-this-run-already check), so re-running it after it already succeeded is a
-    // harmless no-op rather than a hazard.
+    // Operator-only idempotent migration. Supply the verified direct Neon connection via the environment.
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<LearningDb>().Database.MigrateAsync();
     Console.WriteLine("Migrations applied.");
@@ -225,24 +231,24 @@ if (args.Contains("--seed-development"))
     await scope.ServiceProvider.GetRequiredService<DevelopmentSeed>().Apply(student, CancellationToken.None);
     return;
 }
-if (args.Contains("--grant-teacher"))
+if (args.Contains("--seed-demo"))
 {
-    var email = builder.Configuration["Operations:TeacherEmail"];
-    if (string.IsNullOrWhiteSpace(email)) throw new InvalidOperationException("Set Operations__TeacherEmail for the operator-only role grant.");
+    // Explicit opt-in operator command (Operations__DemoSeed=true). It only creates rows for reserved
+    // @example.test accounts keyed by email/natural keys; it never edits or deletes real accounts or data.
+    if (!builder.Configuration.GetValue<bool>("Operations:DemoSeed"))
+        throw new InvalidOperationException("Set Operations__DemoSeed=true to confirm seeding the fictional demo dataset.");
     await using var scope = app.Services.CreateAsyncScope();
-    var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-    var target = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException("No account found for the configured role grant.");
-    if (!await users.IsInRoleAsync(target, "Teacher"))
-    {
-        var result = await users.AddToRoleAsync(target, "Teacher");
-        if (!result.Succeeded) throw new InvalidOperationException("Role grant did not succeed.");
-        await users.UpdateSecurityStampAsync(target);
-        var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
-        db.Audit.Add(new() { OwnerId = target.Id, Action = "operator.teacherGranted" });
-        await db.SaveChangesAsync();
-    }
+    // Only the operator holding the matching private RSA key can recover newly issued credentials.
+    using var key = System.Security.Cryptography.RSA.Create();
+    key.ImportFromPem(builder.Configuration["Operations:DemoPublicKey"] ?? throw new InvalidOperationException("Demo public key required."));
+    if (key.KeySize < 3072 || !Console.IsOutputRedirected) throw new InvalidOperationException("Use a 3072-bit or larger RSA key and redirect the encrypted result.");
+    var result = await scope.ServiceProvider.GetRequiredService<DemoSeed>().ApplyAsync(CancellationToken.None);
+    var encrypted = result.NewCredentials.Select(value => Convert.ToBase64String(key.Encrypt(
+        System.Text.Encoding.UTF8.GetBytes(value), System.Security.Cryptography.RSAEncryptionPadding.OaepSHA256))).ToArray();
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result with { NewCredentials = encrypted }));
     return;
 }
+
 if (args.Contains("--provision-superadmin"))
 {
     var email = builder.Configuration["Operations:SuperAdminEmail"];
@@ -254,6 +260,7 @@ if (args.Contains("--provision-superadmin"))
     var db = scope.ServiceProvider.GetRequiredService<LearningDb>();
     if (!await roles.RoleExistsAsync("SuperAdmin"))
         throw new InvalidOperationException("Apply the database migrations before provisioning: the SuperAdmin role is seeded by the schema.");
+    await using var guard = await db.BeginLockedTransaction("admin.superadmin-guard", CancellationToken.None);
     var existing = await (from assignment in db.UserRoles
                           join role in db.Roles on assignment.RoleId equals role.Id
                           where role.Name == "SuperAdmin"
@@ -262,6 +269,7 @@ if (args.Contains("--provision-superadmin"))
         throw new InvalidOperationException("A SuperAdmin already exists. Provisioning is one-time; manage additional administrators in the admin panel.");
     var target = await users.FindByEmailAsync(email.Trim()) ??
         throw new InvalidOperationException("No registered account matches Operations__SuperAdminEmail.");
+    if (!target.EmailConfirmed) throw new InvalidOperationException("Only verified accounts can be provisioned.");
     if (target.DisabledAt.HasValue)
         throw new InvalidOperationException("The account is suspended; activate it before provisioning.");
     var granted = await users.AddToRoleAsync(target, "SuperAdmin");
@@ -273,6 +281,7 @@ if (args.Contains("--provision-superadmin"))
         Details = System.Text.Json.JsonSerializer.Serialize(new { email = target.Email })
     });
     await db.SaveChangesAsync();
+    await guard.CommitAsync();
     return;
 }
 
@@ -399,10 +408,26 @@ if (app.Environment.IsDevelopment())
 }
 app.MapAuth();
 app.MapAdmin();
+app.MapGet("/api/v1/admin/ai/providers", async (LearningDb db, AiCircuitBreaker breaker, IEnumerable<IAiProvider> providers,
+    Microsoft.Extensions.Options.IOptions<AiProviderOptions> options, int days, CancellationToken ct) =>
+{
+    var since = DateTimeOffset.UtcNow.AddDays(-Math.Clamp(days, 1, 90));
+    var stats = await db.AiRequests.Where(r => r.CreatedAt >= since).GroupBy(r => r.Provider)
+        .Select(g => new { Name = g.Key, MeanMs = g.Average(r => (double?)r.ElapsedMs),
+            RateLimited = g.Count(r => r.Status == "failed:RateLimited") }).ToDictionaryAsync(r => r.Name, ct);
+    return providers.Select(p => new
+    {
+        p.Name, Enabled = p.Name != "gemini" || options.Value.EnableGemini,
+        Circuit = breaker.GetStatus(p.Name).State,
+        stats.GetValueOrDefault(p.Name)?.MeanMs,
+        RateLimited = stats.GetValueOrDefault(p.Name)?.RateLimited ?? 0
+    }).ToArray();
+}).RequireAuthorization("admin");
 var workspace = app.MapGroup("/api/v1").RequireAuthorization();
 workspace.MapCore();
 workspace.MapExtras();
 workspace.MapClassrooms();
+workspace.MapTeaching();
 app.Run();
 
 public partial class Program;

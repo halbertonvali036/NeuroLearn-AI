@@ -241,9 +241,7 @@ public sealed class UnsupportedDocument(string code) : Exception(code)
 /// OCR is an optional, bounded fallback for pages PdfPig finds no real text on - never the primary path, and
 /// disableable in production without a redeploy (<see cref="Enabled"/> via <c>Documents__Ocr__Enabled</c>) if it
 /// proves too resource-heavy on a modest container. <see cref="Language"/> combines Tesseract language codes with
-/// <c>+</c>; Azerbaijani ("aze") trained data is real but confirmed lower-confidence than English/Turkish for
-/// Latin-script text (a cited real-world account found it misdetected as Turkish) - included by default anyway
-/// since the student may need it, but never represented as equally reliable in status/error text.
+/// <c>+</c> and defaults to the three language packs installed in the runtime image.
 /// </summary>
 public sealed class OcrOptions
 {
@@ -256,7 +254,7 @@ public sealed class OcrOptions
     /// text at 150-300 DPI: 20 pages x 3s ~= 1 minute of actual OCR, so 240s leaves generous headroom for
     /// rasterization and a slow/complex page without risking a runaway job.</summary>
     public int TimeoutSeconds { get; set; } = 240;
-    public string Language { get; set; } = "eng+tur+aze";
+    public string Language { get; set; } = "eng+tur+spa";
     public string TesseractBinary { get; set; } = "tesseract";
     public string PdftoppmBinary { get; set; } = "pdftoppm";
 }

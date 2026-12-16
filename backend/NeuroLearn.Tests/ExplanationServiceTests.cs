@@ -38,7 +38,7 @@ public sealed class ExplanationServiceTests
         if (!(new NpgsqlConnectionStringBuilder(connection).Database?.EndsWith("_test", StringComparison.Ordinal) ?? false))
             throw new InvalidOperationException("Refusing integration writes to a database not ending in _test.");
         var db = new LearningDb(new DbContextOptionsBuilder<LearningDb>().UseNpgsql(connection).Options);
-        await db.Database.MigrateAsync();
+        await db.PrepareAsync();
         return db;
     }
 
@@ -102,9 +102,11 @@ public sealed class ExplanationServiceTests
         await service.ExplainAsync(owner, subjectId, CancellationToken.None);
 
         Assert.NotNull(seen);
-        Assert.Contains("37", seen!.Instruction);
-        Assert.Contains("4 piece(s) of evidence", seen.Instruction);
-        Assert.Contains($"Thermodynamics-{owner:N}", seen.Instruction);
+        var evidence = Assert.Single(seen!.UntrustedSources).Text;
+        Assert.Contains("37", evidence);
+        Assert.Contains("4 piece(s) of evidence", evidence);
+        Assert.Contains($"Thermodynamics-{owner:N}", evidence);
+        Assert.DoesNotContain($"Thermodynamics-{owner:N}", seen.Instruction);
     }
 
     [PostgresFact]
@@ -180,9 +182,11 @@ public sealed class ExplanationServiceTests
         await service.ExplainAsync(owner, plan, CancellationToken.None);
 
         Assert.NotNull(seen);
-        Assert.Contains("Review derivatives", seen!.Instruction);
-        Assert.Contains("weak concept, exam in 3 days", seen.Instruction);
-        Assert.Contains("Only 15 minutes", seen.Instruction);
+        var schedule = Assert.Single(seen!.UntrustedSources).Text;
+        Assert.DoesNotContain("Review derivatives", seen.Instruction);
+        Assert.Contains("Review derivatives", schedule);
+        Assert.Contains("weak concept, exam in 3 days", schedule);
+        Assert.Contains("Only 15 minutes", schedule);
     }
 
     [PostgresFact]

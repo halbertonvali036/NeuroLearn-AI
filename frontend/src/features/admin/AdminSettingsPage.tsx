@@ -45,7 +45,7 @@ export default function AdminSettingsPage() {
               {item.type === 'boolean'
                 ? <label className="admin-switch"><input type="checkbox" disabled={!isSuper}
                   checked={values[item.key] === 'true'} onChange={(event) => setValues((current) => ({ ...current, [item.key]: event.target.checked ? 'true' : 'false' }))} /><span>{values[item.key] === 'true' ? t('Active') : t('No')}</span></label>
-                : <Field label={t(item.label)}><input type={item.type === 'email' ? 'email' : 'text'} value={values[item.key] ?? ''} disabled={!isSuper}
+                : <Field label={t(item.label)}><input type={item.type === 'number' ? 'number' : item.type === 'email' ? 'email' : 'text'} min={0} max={10000} value={values[item.key] ?? ''} disabled={!isSuper || !item.editable}
                   onChange={(event) => setValues((current) => ({ ...current, [item.key]: event.target.value }))} /></Field>}
               {item.updatedAt && <small className="admin-setting-meta">{date(item.updatedAt)}{item.updatedByEmail ? ` · ${item.updatedByEmail}` : ''}</small>}
             </div>)}
@@ -55,7 +55,7 @@ export default function AdminSettingsPage() {
         <AdminPanel title={t('Platform')}>
           <div className="admin-generated"><Settings2 size={18} /><div><strong>{values['Platform.Name'] || 'NeuroLearn AI'}</strong><span>{t('Administration')}</span></div></div>
           <dl className="admin-metrics">
-            <div><dt>{t('Language')}</dt><dd>EN · AZ · TR</dd></div>
+            <div><dt>{t('Language')}</dt><dd>EN · ES · TR</dd></div>
             <div><dt>{t('Theme')}</dt><dd>{t('Light')} / {t('Dark')}</dd></div>
             <div><dt>{t('Registration.Enabled')}</dt><dd>{values['Registration.Enabled'] === 'true' ? t('Yes') : t('No')}</dd></div>
           </dl>
