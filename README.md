@@ -1,8 +1,41 @@
 # NeuroLearn AI
 
-**Team Inception · Ryze Hacks 2026**
+**Ryze Hacks 2026 · Team Inception · Vali Valibayli & Ramiz Abdullayev**
 
-An adaptive learning workspace: take a diagnostic, see the evidence behind concept mastery, schedule targeted practice, and measure the results. The React workspace runs either as the original local demo or against the ASP.NET Core API with PostgreSQL.
+[Open NeuroLearn AI](https://neurolearn-ai-nine.vercel.app) · [API readiness](https://neurolearn-api-gpf9.onrender.com/health/ready) · [Local setup](docs/SETUP.md)
+
+**Two students finish the same lesson. Should they get the same homework?** One can trace a loop, while the other still expects a variable to keep its original value after reassignment. Giving both students the same exercise at the same pace can leave one waiting and the other struggling.
+
+NeuroLearn AI helps students decide what to practice next. Teachers can see which concepts need attention across a classroom and assign follow-up work.
+
+## Try it as a judge
+
+The API runs on **Render Free**. After inactivity, the first request can take a minute or longer. Open the readiness link first and wait for `ready` before signing in. Use the fictional accounts supplied privately by the team in separate browser profiles. A fresh registration starts with a separate workspace and does not grant teacher access. For an offline walkthrough, use the local demo below.
+
+1. **Student dashboard → Smart Documents.** Open the binary-search note. Compare the extracted text with the summary and suggested concepts.
+2. **AI Tutor.** Select the ready document. Ask “Why must an array be sorted for binary search? Quote the definition in my note.” Follow any verified source link and reopen the conversation to check the saved messages.
+3. **Adaptive Exams.** Choose Computer Science. In the recorded example, the student correctly identifies the sorting requirement but answers `4` when asked to update `x = 4` with `x = x + 3`. The feedback explains why the new value is `7`. The diagnostic uses the existing curriculum question bank. Completing it updates the student's evidence.
+4. **Knowledge Map → Study Planner.** Select Loops and inspect its Variables prerequisite. Compare the overall score with each concept's mastery. Inspect the recommended practice and scheduled blocks, then open focused practice for Variables. Generating new blocks changes the schedule.
+5. **Teacher Portal.** Open the Computer Science classroom and inspect the roster, progress and concepts needing attention. Compare the assignment “Trace a loop by hand” with the student's inbox. New assignments notify accepted learners through SignalR; periodic synchronization also covers reconnects.
+
+The recorded workflow uses fictional data. To preserve the shared example, use a separate workspace for new attempts or uploads. Use only non-sensitive material.
+
+## What makes the workflow adaptive?
+
+The tutor can explain an answer. The learning engine separately uses scored attempts, previous evidence and prerequisite relationships to guide practice. Two consecutive correct or incorrect answers adjust the target difficulty within bounds. The question bank and prerequisite coverage constrain which question appears next. Finishing an assessment updates mastery history. The planner uses that history and available time to schedule practice around existing tasks.
+
+An incorrect variable update can therefore lead to a prerequisite review before another loop exercise. Mastery scores are estimates from practice evidence. We have not measured long-term learning gains.
+
+## Technology and AI disclosure
+
+- **Client:** React, TypeScript, Vite, TanStack Query, React Flow and i18next on Vercel. English, Spanish and Turkish interfaces, reading tools, flashcards and a focus timer support individual study.
+- **Server:** ASP.NET Core on .NET 10, Identity, EF Core and PostgreSQL. Server-sent events stream tutor text; SignalR handles classroom notifications. The server owns grading, access checks, mastery updates and scheduling.
+- **Models:** Groq `openai/gpt-oss-120b` is the primary default; OpenRouter `recursive/flint-v1.1:free` is the fallback default. Gemini `gemini-2.5-flash` and `gemini-embedding-001` are optional when configured. Actual provider availability and model selection depend on server configuration.
+- **Grounding:** Document retrieval combines PostgreSQL text ranking with embeddings when available. The tutor receives selected excerpts and learning context. A quote must match a retrieved source before the app links it. Verification is best effort; a response may have no citation. Conversation text persists, while citation chips are session-scoped. Check explanations against the original material.
+- **Limits:** The default Free allowance is 30 AI requests per UTC day. Server-wide, account and upstream provider limits can reduce availability. A document question can consume multiple requests for retrieval, answering and citation verification. Rate limits, timeouts and cold starts can delay or interrupt AI output. Existing question-bank practice and mastery calculations do not require a model response.
+- **AI-assisted development:** Claude Code and OpenAI coding assistance were used for implementation, debugging, testing, documentation and demo production. The English demo voice is synthetic. The video uses edited application captures and a labeled replay of real tutor server output. The project uses existing models; the team did not train a foundation model.
+
+## Repository guide
 
 | Path | Purpose |
 | --- | --- |
@@ -38,4 +71,8 @@ Development API reference: `http://127.0.0.1:5080/swagger`. Health endpoints: `/
 
 Real mode requires a private account and does not fall back to demo data. PDF/TXT text extraction uses PdfPig and UTF-8 decoding.
 
-**AI features** (real AI Tutor, document analysis, RAG retrieval, quiz/flashcard generation, knowledge-gap and study-plan explanations) are fully implemented and wired end-to-end, but require a `GEMINI_API_KEY` (and ideally `OPENROUTER_API_KEY` as an automatic fallback) to produce live responses — see [`docs/AI_PROVIDER_SETUP.md`](docs/AI_PROVIDER_SETUP.md) for exact setup steps. Without a key, every AI entry point returns an explicit "not configured" state rather than a fabricated response. OCR for scanned PDFs is implemented (Tesseract + Poppler, bounded by a page/time cap, deployed in the backend's Docker image) — a scanned PDF is recognized via OCR rather than rejected; extraction only fails explicitly when OCR is unavailable or the document exceeds its bounds. See [`PHASE3.md`](PHASE3.md) for the full architecture and verification status.
+For live AI, configure a supported provider on the server only. Never publish credentials or place them in `VITE_*` variables. See [provider setup](docs/AI_PROVIDER_SETUP.md). Scanned PDFs use Tesseract and Poppler within page and time limits.
+
+## Verification
+
+In `frontend/`, run `npm test`, `npm run lint`, `npm run build` and `npm run test:browser`. For `npm run test:real`, start a separate local API and allow the test origin. In `backend/`, run `dotnet test NeuroLearn.sln`. See [setup](docs/SETUP.md) for disposable PostgreSQL test databases. Set `NEUROLEARN_TEST_TESSERACT` and `NEUROLEARN_TEST_PDFTOPPM` for OCR tests. Never point integration tests at production.

@@ -54,6 +54,12 @@ export default function Shell() {
   const account = useAccount()
   const { preferences, set } = usePreferences()
   const location = useLocation()
+  // Creating a conversation updates the URL while the first answer is streaming.
+  // Remount only for a change of study context, keeping the active turn intact.
+  const tutorContext = new URLSearchParams(location.search)
+  tutorContext.delete('conversation')
+  const outletKey = location.pathname === '/app/tutor' && backendMode ? tutorContext.toString()
+    : location.pathname === '/app/tutor' || location.pathname === '/app/exams' ? location.search : undefined
   const navigate = useNavigate()
   const compact = preferences.sidebarCompact
   const [drawer, setDrawer] = useState(false)
@@ -154,7 +160,7 @@ export default function Shell() {
           </Dropdown.Root>
         </div>
       </header>
-      <main ref={main} id="main-content" tabIndex={-1} className="main-content"><Suspense fallback={<Skeleton label={t('Loading workspace page')} />}><Outlet key={location.pathname === '/app/tutor' || location.pathname === '/app/exams' ? location.search : undefined} /></Suspense></main>
+      <main ref={main} id="main-content" tabIndex={-1} className="main-content"><Suspense fallback={<Skeleton label={t('Loading workspace page')} />}><Outlet key={outletKey} /></Suspense></main>
     </div>
     <Modal open={drawer} onOpenChange={setDrawer} title={t('Student workspace')} description={t('Navigate to another area of NeuroLearn.')} contentClassName="galaxy-sidebar galaxy-drawer">
       <GalaxySky reducedMotion={preferences.motion} />

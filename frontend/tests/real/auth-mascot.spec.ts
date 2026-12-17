@@ -68,12 +68,10 @@ test('Tutor renders formulae and code without trusting raw provider markup', asy
   const now = new Date().toISOString()
   // Fixtures are scoped to the provider-output presentation; session and workspace requests go to the real API.
   await page.route('**/api/v1/tutor/conversations', (route) => route.fulfill({ json: [{ id: conversationId, title: 'Worked example', createdAt: now }] }))
-  await page.route('**/api/v1/tutor/conversations/*/messages?*', (route) => route.fulfill({ json: {
-    total: 1, offset: 0, limit: 50, items: [{
+  await page.route('**/api/v1/tutor/conversations/*/messages?*', (route) => route.fulfill({ json: [{
       id: randomUUID(), role: 'assistant', createdAt: now,
       text: 'Use $x^2$.\n\n```python\nprint(2 ** 2)\n```\n\n<img src="https://example.test/should-not-load.png">',
-    }],
-  } }))
+    }] }))
   await page.goto('/auth/register')
   await page.getByLabel('Display name').fill('Math Student')
   await page.getByLabel('Email').fill(`${randomUUID()}@example.test`)

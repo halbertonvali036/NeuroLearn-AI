@@ -33,7 +33,8 @@ export default function RealTutorPage() {
   const [subjectId, setSubject] = useState(params.get('subject') ?? documentFromLink?.subjectId ?? '')
   const [conceptId, setConcept] = useState(params.get('concept') ?? '')
   const [message, setMessage] = useState('')
-  const [messageOffset, setMessageOffset] = useState(0)
+  const [visibleCount, setVisibleCount] = useState(50)
+  const [sources, setSources] = useState<Record<string, TutorCitationDto[]>>({})
   const [live, setLive] = useState<LiveTurn>()
   const [busy, setBusy] = useState(false)
   const [renaming, setRenaming] = useState<string>()
@@ -45,8 +46,8 @@ export default function RealTutorPage() {
 
   const conversations = useQuery({ queryKey: ['tutor-conversations'], queryFn: http.tutorConversations })
   const messages = useQuery({
-    queryKey: ['tutor-messages', conversationId, messageOffset],
-    queryFn: () => http.tutorMessages(conversationId, messageOffset),
+    queryKey: ['tutor-messages', conversationId],
+    queryFn: () => http.tutorMessages(conversationId),
     enabled: !!conversationId,
   })
 
@@ -56,7 +57,7 @@ export default function RealTutorPage() {
       if (id) next.set('conversation', id); else next.delete('conversation')
       return next
     })
-    setMessageOffset(0)
+    setVisibleCount(50)
     setLive(undefined)
   }
 
@@ -99,22 +100,25 @@ export default function RealTutorPage() {
       setLive({ userText: text.trim(), streamingText: '', status: 'streaming' })
       const controller = new AbortController()
       controllerRef.current = controller
+      let citations: TutorCitationDto[] = []
+      let reply = ''
       for await (const frame of streamTutorTurn(
         { message: text.trim(), conversationId: convId, conceptId: conceptId || undefined, documentId: document ? documentId : undefined },
         controller.signal,
       )) {
-        // The one trailing frame carrying citations has empty deltaText - append text for ordinary frames,
-        // attach citations when they arrive instead (resolved by a parallel call on the backend, so this frame
-        // can land noticeably after the visible text already finished).
-        setLive((current) => current
-          ? frame.citations?.length ? { ...current, citations: frame.citations } : { ...current, streamingText: current.streamingText + frame.deltaText }
-          : current)
+        reply += frame.deltaText
+        if (frame.citations?.length) citations = frame.citations
+        setLive({ userText: text.trim(), streamingText: reply, status: 'streaming', citations })
       }
+      // A newly selected conversation may already have cached an empty history before the first answer was saved.
+      const key = ['tutor-messages', convId]
+      await queryClient.cancelQueries({ queryKey: key })
+      const saved = await http.tutorMessages(convId)
+      const last = saved.at(-1)
+      if (last?.role === 'assistant' && last.text === reply && citations.length)
+        setSources((previous) => ({ ...previous, [last.id]: citations }))
+      queryClient.setQueryData(key, saved)
       setLive(undefined)
-      // For a brand-new conversation, `messages` here is still bound to the stale (empty) conversationId from
-      // this render - react-query will fetch the real queryKey on its own once selectConversation's setParams
-      // takes effect and the component re-renders, so an explicit refetch would only hit a stale/empty key.
-      if (!isNewConversation) await messages.refetch()
       await queryClient.invalidateQueries({ queryKey: ['tutor-conversations'] })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -133,8 +137,16 @@ export default function RealTutorPage() {
   function submit(event: FormEvent) { event.preventDefault(); void send(message) }
   function retry() { if (live) void send(live.userText) }
 
-  const items = messages.data?.items ?? []
-  const hasEarlier = (messages.data?.total ?? 0) > items.length && messageOffset === 0
+  const items = messages.data?.slice(-visibleCount) ?? []
+  const hasEarlier = (messages.data?.length ?? 0) > items.length
+  function links(citations?: TutorCitationDto[]) {
+    return citations?.map((citation) => {
+      const sourceDoc = workspace.documents.find((doc) => doc.id === citation.documentId)
+      return <Link key={`${citation.chunkId}:${citation.quote}`} className="citation" to={`/app/documents?document=${citation.documentId}`}>
+        <BookOpen size={15} /><span>{sourceDoc?.name ?? 'Source document'} · {citation.quote}</span>
+      </Link>
+    })
+  }
 
   return <>
     <PageHeading title={t('AI Tutor')} description={t('Get a hint, break down a concept or try a targeted question.')} actions={<Pill tone="violet">{t('Student workspace')}</Pill>} />
@@ -162,7 +174,7 @@ export default function RealTutorPage() {
         </div>
         {unavailable && <ErrorState message={t('This document is not ready for tutoring yet. Select a ready document or continue without one.')} retry={() => setDocument('')} />}
         <div className="conversation" aria-live="polite">
-          {hasEarlier && <Button size="small" variant="ghost" disabled={messages.isFetching} onClick={() => setMessageOffset((offset) => offset + 50)}>{t('Load earlier messages')}</Button>}
+          {hasEarlier && <Button size="small" variant="ghost" disabled={messages.isFetching} onClick={() => setVisibleCount((count) => count + 50)}>{t('Load earlier messages')}</Button>}
           {!conversationId && !live
             ? <div className="tutor-welcome"><span className="tutor-mascot"><Mascot state="greeting" paused={workspace.preferences.motion}/></span><h2>{concept ? `Let’s work through ${concept.name}` : t('What are you working on?')}</h2><p>{t('Ask a question to get a hint or work through a concept with your configured AI provider.')}</p><div className="actions"><Button size="small" onClick={() => void send(concept ? `Help me with ${concept.name}` : 'How can I break down a difficult topic?')}>{t('Give me a starting hint')}</Button></div></div>
             : messages.isPending ? <Skeleton label={t('Loading conversation')} />
@@ -170,19 +182,14 @@ export default function RealTutorPage() {
             : <>{items.map((item) => item.role === 'user'
                 ? <p className="user-message" key={item.id}>{item.text}</p>
                 : <article className="chat-turn" key={item.id}><div className="tutor-message"><span className="icon-box tone-violet"><Sparkles size={16} /></span><div><strong>{t('NeuroLearn Tutor')}</strong><TutorMarkdown>{item.text}</TutorMarkdown>
-                  </div></div></article>)}</>}
+                  {links(sources[item.id])}</div></div></article>)}</>}
           {live && <article className="chat-turn">
             <p className="user-message">{live.userText}</p>
             <div className="tutor-message"><span className="tutor-mascot"><Mascot state={live.status === 'error' ? 'error' : live.status === 'stopped' ? 'idle' : 'thinking'} paused={workspace.preferences.motion}/></span><div><strong>{t('NeuroLearn Tutor')}</strong>
               {live.status === 'error'
                 ? <ErrorState message={live.errorMessage ?? 'The AI tutor is temporarily unavailable.'} retry={retry} />
                 : <><TutorMarkdown>{live.streamingText}</TutorMarkdown>{live.status === 'streaming' && <span className="muted">{live.streamingText ? '…' : t('Thinking…')}</span>}{live.status === 'stopped' && <p className="muted">{t('Generation stopped.')}</p>}</>}
-              {live.citations?.map((citation) => {
-                const sourceDoc = workspace.documents.find((doc) => doc.id === citation.documentId)
-                return <Link key={citation.chunkId} className="citation" to={`/app/documents?document=${citation.documentId}`}>
-                  <BookOpen size={15} /><span>{sourceDoc?.name ?? 'Source document'} · {citation.quote}</span>
-                </Link>
-              })}
+              {links(live.citations)}
             </div></div>
           </article>}
         </div>

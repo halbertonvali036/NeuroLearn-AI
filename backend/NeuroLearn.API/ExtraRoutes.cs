@@ -149,9 +149,25 @@ public static class ExtraRoutes
             http.Response.Headers["X-Accel-Buffering"] = "no";
             try
             {
+                // Provider completion precedes persistence and optional document verification.
+                // Send a single terminal event only once the entire turn has completed.
+                AiStreamChunk? final = null;
                 await foreach (var chunk in tutorService.ReplyStreamAsync(owner, input.ConversationId, input.Message, input.ConceptId, input.DocumentId, ct))
                 {
-                    await http.Response.WriteAsync($"data: {System.Text.Json.JsonSerializer.Serialize(chunk)}\n\n", ct);
+                    if (chunk.IsFinal)
+                    {
+                        final = chunk with { DeltaText = "", InputTokens = chunk.InputTokens ?? final?.InputTokens,
+                            OutputTokens = chunk.OutputTokens ?? final?.OutputTokens };
+                        if (chunk.DeltaText.Length == 0) continue;
+                    }
+                    await WriteChunk(chunk with { IsFinal = false });
+                }
+                if (final is not null) await WriteChunk(final);
+
+                async Task WriteChunk(AiStreamChunk frame)
+                {
+                    var json = System.Text.Json.JsonSerializer.Serialize(frame, System.Text.Json.JsonSerializerOptions.Web);
+                    await http.Response.WriteAsync($"data: {json}\n\n", ct);
                     await http.Response.Body.FlushAsync(ct);
                 }
             }

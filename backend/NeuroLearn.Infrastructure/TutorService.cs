@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NeuroLearn.Application;
@@ -42,9 +43,13 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
     {
         EnsureConfigured();
         var prompt = await BeginTurn(ownerId, conversationId, message, conceptId, documentId, "", ct);
+        var streamPrompt = documentId is null ? prompt : prompt with
+        {
+            Instruction = prompt.Instruction + " Write the answer in plain Markdown without source IDs or inline citations. Sources will be linked separately."
+        };
 
         var buffer = new StringBuilder();
-        var enumerator = orchestrator.StreamAsync(ownerId, prompt, ct).GetAsyncEnumerator(ct);
+        var enumerator = orchestrator.StreamAsync(ownerId, streamPrompt, ct).GetAsyncEnumerator(ct);
         try
         {
             while (true)
@@ -75,7 +80,10 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
             var verification = prompt with
             {
                 SchemaName = "TutorTurn",
-                Instruction = prompt.Instruction + " Identify supporting verbatim quotes for the supplied prior answer only. Do not generate a replacement answer.",
+                Instruction = EducationalPrompts.Boundary +
+                    $"Verify the supplied prior answer against document {documentId}. For each supported claim, include a short exact substring " +
+                    $"of a supporting source in citations, with documentId \"{documentId}\" and chunkId copied from that source's id. " +
+                    "Use an empty citations list if unsupported. Set reply to the prior answer, and followUps to [].",
                 UntrustedSources = [.. prompt.UntrustedSources, EducationalPrompts.Context("Prior answer: " + buffer)]
             };
             var parsed = ParseTurn((await orchestrator.GenerateAsync(ownerId, verification, timeout.Token)).Json);
@@ -91,9 +99,30 @@ public sealed class TutorService(LearningDb db, IAiOrchestrator orchestrator, Cu
             // up for this turn, nothing here can retroactively fail an already-completed turn.
             logger.LogWarning("Streaming citation call failed ({Kind}); turn completed without citations.", ex.Kind);
         }
+        // A provider can omit citations or reflow a quote across lines. Only link a complete
+        // source sentence actually reproduced in the reply, never a similarity-based guess.
+        if (citations.Count == 0)
+        {
+            var answer = FoldWhitespace(buffer.ToString().Replace("**", ""));
+            foreach (var source in prompt.UntrustedSources.Where(source => source.Id != Guid.Empty))
+            {
+                var exact = FindQuotedSentence(source.Text, answer);
+                if (exact is null) continue;
+                citations = [new TutorCitation(documentId.Value.ToString(), source.Id.ToString(), exact)];
+                break;
+            }
+        }
         if (citations.Count > 0 || followUps.Count > 0)
             yield return new AiStreamChunk("", true, null, null, citations, followUps);
     }
+
+    private static string FoldWhitespace(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    internal static string? FindQuotedSentence(string source, string answer) =>
+        Regex.Split(source, @"(?<=[.!?])\s+|\r?\n\r?\n")
+            .Select(sentence => sentence.Trim())
+            .FirstOrDefault(sentence => sentence.Length is >= 40 and <= 500 &&
+                sentence[^1] is '.' or '!' or '?' && answer.Contains(FoldWhitespace(sentence), StringComparison.Ordinal));
 
     /// <summary>
     /// Code-enforced guarantee, not just a prompt instruction: a citation is only trusted if its chunkId matches

@@ -77,6 +77,15 @@ public sealed class TutorServiceTests
             new HybridDocumentContextProvider(db, orchestrator, Options.Create(new AiProviderOptions())),
             NullLogger<TutorService>.Instance);
 
+    [Fact]
+    public void ReflowedSentenceReturnsTheOriginalSourceAndRejectsAlteredClaims()
+    {
+        const string source = "Binary search requires an array\nsorted in ascending order.";
+        Assert.Equal(source, TutorService.FindQuotedSentence(source, "The note says: Binary search requires an array sorted in ascending order."));
+        Assert.Null(TutorService.FindQuotedSentence(source, "Binary search requires an array sorted in descending order."));
+        Assert.Null(TutorService.FindQuotedSentence(source, "Binary search requires an array"));
+    }
+
     [PostgresFact]
     public async Task UnconfiguredOrchestratorThrowsBeforePersistingAnything()
     {

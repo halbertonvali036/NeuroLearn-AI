@@ -306,8 +306,15 @@ export const http = {
   createTutorConversation: (title: string) => authorized<{ id: string; title: string }>('/tutor/conversations', 'POST', { title }),
   renameTutorConversation: (id: string, title: string) => authorized<{ id: string; title: string }>(`/tutor/conversations/${id}`, 'PATCH', { title }),
   deleteTutorConversation: (id: string) => authorized<void>(`/tutor/conversations/${id}`, 'DELETE'),
-  tutorMessages: (id: string, offset: number) =>
-    authorized<ServerList<TutorMessageDto>>(`/tutor/conversations/${id}/messages?${new URLSearchParams({ offset: String(offset), limit: '50' })}`),
+  tutorMessages: async (id: string) => {
+    // The endpoint returns chronological arrays, not a ServerList. Include the newest turn even after page one.
+    const items: TutorMessageDto[] = []
+    for (;;) {
+      const page = await authorized<TutorMessageDto[]>(`/tutor/conversations/${id}/messages?offset=${items.length}&limit=100`)
+      items.push(...page)
+      if (page.length < 100) return items
+    }
+  },
   tutorTurn: (input: TutorTurnInput) => authorized<TutorTurnResultDto>('/tutor/turns', 'POST', input),
 }
 
@@ -340,18 +347,24 @@ export async function* streamTutorTurn(input: TutorTurnInput, signal?: AbortSign
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let completed = false
   try {
     while (true) {
       const { done, value } = await reader.read()
-      if (done) return
+      if (done) {
+        if (!completed) throw new HttpProblem(0, 'The tutor response was interrupted. Please try again.')
+        return
+      }
       buffer += decoder.decode(value, { stream: true })
       const { frames, rest } = parseSseFrames(buffer)
       buffer = rest
       for (const frame of frames) {
         if (isErrorFrame(frame)) throw new HttpProblem(0, frame.detail || frame.title)
-        const chunk = frame as TutorStreamFrame
+        const chunk = frame as TutorStreamFrame | null
+        if (typeof chunk?.deltaText !== 'string' || typeof chunk.isFinal !== 'boolean')
+          throw new HttpProblem(0, 'The tutor returned an invalid response. Please try again.')
+        completed = chunk.isFinal
         yield chunk
-        if (chunk.isFinal) return
       }
     }
   } finally { reader.cancel().catch(() => undefined) }

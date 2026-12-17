@@ -576,6 +576,24 @@ public sealed class PostgresTests
     }
 
     [PostgresFact]
+    public async Task TutorStreamUsesWebJsonAndPersistsBeforeTheSingleFinalEvent()
+    {
+        await using var factory = await FactoryWithOrchestrator(new ScriptedAiOrchestrator());
+        using var owner = Client(factory);
+        Authenticate(owner, (await Register(owner)).Body);
+        var conversationId = (await Call(owner, "POST", "/tutor/conversations", new { title = "Stream check" })).Body.GetProperty("id").GetGuid();
+        using var response = await owner.PostAsJsonAsync("/api/v1/tutor/turns/stream", new { conversationId, message = "What is x?" });
+        response.EnsureSuccessStatusCode();
+        var frames = (await response.Content.ReadAsStringAsync()).Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line["data: ".Length..])).ToArray();
+        Assert.Single(frames, f => f.GetProperty("isFinal").GetBoolean());
+        Assert.True(frames[^1].GetProperty("isFinal").GetBoolean());
+        Assert.Equal("Seven.", string.Concat(frames.Select(f => f.GetProperty("deltaText").GetString())));
+        var history = (await Call(owner, "GET", $"/tutor/conversations/{conversationId}/messages")).Body;
+        Assert.Equal("Seven.", history[1].GetProperty("text").GetString());
+    }
+
+    [PostgresFact]
     public async Task DeletingAConversationMakesItsMessagesGenuinelyUnreachableNotJustViaTheOneEndpointTested()
     {
         var orchestrator = new ScriptedAiOrchestrator();
@@ -1146,7 +1164,13 @@ public sealed class PostgresTests
             return Task.FromResult(new AiResponse(ResponseFor.GetValueOrDefault(documentId, "{}"), 10, 5));
         }
 
-        public IAsyncEnumerable<AiStreamChunk> StreamAsync(Guid ownerId, AiPrompt prompt, CancellationToken ct) => throw new NotSupportedException();
+        public async IAsyncEnumerable<AiStreamChunk> StreamAsync(Guid ownerId, AiPrompt prompt,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new("Seven", false, null, null);
+            await Task.Yield();
+            yield return new(".", true, 5, 2);
+        }
 
         // Deterministic placeholder vector (not used for ranking assertions anywhere this orchestrator is used) —
         // just enough for the embedding worker's end-to-end test to see Embedding/EmbeddingModel actually populated.
